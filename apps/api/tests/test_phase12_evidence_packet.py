@@ -73,6 +73,7 @@ def _decide(monkeypatch, capsys, data, scope):
     pytest.param([AGE, EMPTY, {"queue": {"age_p90_s": 259200}}], [SCAN], "259200/1", "1/20", id="maximum-inclusive"),
     pytest.param([EMPTY, EMPTY], [SCAN], "0/1", "1/20", id="all-empty"),
     pytest.param([HIGH], [SCAN], "259201/1", "1/20", id="shared-queue-miss"),
+    pytest.param([HIGH, AGE], [SCAN], "259201/1", "1/20", id="maximum-not-last"),
     pytest.param([], [SCAN], GAP, "1/20", id="status-absent"),
     pytest.param([AGE, BAD], [SCAN], GAP, "1/20", id="status-unreadable"),
     pytest.param([HIGH, BAD], [SCAN], "259201/1", "1/20", id="status-confirmed"),
@@ -110,6 +111,9 @@ def test_serving_events_never_supply_environment_values(monkeypatch, capsys, job
     for side in d.sides():
         lines.extend([d.log(gates.SHIPPED, side, d.START, "v3.status", **HIGH),
                       d.log(gates.SHIPPED, side, d.START, "v3.scan", **dict(SCAN, drawn_x6=0))])
+    undated = d.log(gates.SHIPPED, d.sides()[1], d.START, "v3.status", **HIGH)
+    del undated["time"]
+    lines.append(undated)
     code, answer = _decide(monkeypatch, capsys, data, scope)
     assert (code, answer["cause"]) == ((0, "checks_passed") if job else (1, "evidence_missing"))
     assert not answer["breached"]
@@ -151,6 +155,8 @@ def test_unusable_export_identity_still_invalidates_the_export(monkeypatch, caps
     ("v3.status", BAD, "refused: unreadable native measurements after --until"),
     ("v3.scan", {}, "refused: unreadable native measurements after --until"),
     ("v3.scan_finished", {}, "refused: revision after --until not established"),
+    (None, AGE, "refused: revision after --until not established"),
+    (["v3.status"], AGE, "refused: revision after --until not established"),
     ("http.request", {"status": 200}, "refused: revision after --until not established"),
 ])
 def test_only_readable_job_observations_are_allowed_in_the_tail(event, values, problem):
@@ -231,7 +237,8 @@ PROBLEMS = {
 
 @pytest.mark.parametrize("service", [d.API, d.WEB])
 @pytest.mark.parametrize("fault,expected", [
-    ("gap", ["interval"]), ("overlap", ["interval"]), ("both-invalid", ["split"]),
+    ("gap", ["interval"]), ("overlap", ["interval"]), ("short-end", ["interval"]),
+    ("both-invalid", ["split"]),
     ("wrong-share", ["split"]), ("count", ["count"]), ("unknown-with-gap", ["interval"]),
     ("low", ["volume"]), ("short", ["time"]), ("low-short", ["volume", "time"]),
 ])
@@ -240,7 +247,7 @@ def test_refusal_names_the_failed_part_without_echoing_evidence(service, fault, 
 
     package = gates.SHIPPED
     total = 199 if "low" in fault else 200
-    end = d.END - timedelta(seconds=int("short" in fault))
+    end = d.END - timedelta(seconds=int(fault in ("short", "low-short")))
     if service == d.API:
         data, scope = d.full_case(package, total=total)
         d.age_window(data, scope, end)
@@ -253,6 +260,8 @@ def test_refusal_names_the_failed_part_without_echoing_evidence(service, fault, 
     intervals = data["traffic_intervals"]
     if fault in ("gap", "both-invalid", "unknown-with-gap"):
         intervals[0]["since"] = "private-marker"
+    if fault == "short-end":
+        intervals[0]["until"] = d.utc(end - timedelta(hours=1))
     if fault == "overlap":
         intervals.append(deepcopy(intervals[0]))
     if fault in ("both-invalid", "wrong-share"):
@@ -272,7 +281,10 @@ def test_soak_failed_parts_distinguish_unknown_from_insufficient_and_keep_deadli
     assert s._assess([s._request(0, side=s.PREVIOUS)])["failed"] == ["count"]
     assert s._assess(requests, intervals=[])["failed"] == ["interval"]
     assert s._assess(requests[:1], end=s.START + timedelta(hours=1))["failed"] == ["volume", "time"]
-    expired = s._assess(requests[:1], end=s.START + timedelta(days=7))
+    deadline = s.START + timedelta(days=7)
+    late = s._assess(requests[:199] + [s._request(199, at=deadline)], end=deadline + timedelta(days=1))
+    assert (late["answer_requests"], late["timely_answer_requests"], late["failed"]) == (200, 199, ["volume"])
+    expired = s._assess(requests[:1], end=deadline)
     assert expired["decision"] == "rollback" and expired["failed"] == ["volume"]
     data, scope = d.full_case(gates.SHIPPED, total=199)
     d.age_window(data, scope, d.START + timedelta(days=7))
@@ -484,8 +496,19 @@ def test_runbook_inventory_matches_the_real_readers_and_both_example_links():
             assert envelope == expected
 
 
-@pytest.mark.parametrize("service", [d.API, d.WEB])
-def test_split_deadline_precedes_window_deadline_without_a_wait_instruction(service):
+def test_unnamed_soak_failure_still_holds_with_count_problem(monkeypatch):
+    data, scope = d.full_case(gates.SHIPPED)
+    assess = decision.assess_soak
+
+    def unnamed_failure(*args, **kwargs):
+        return assess(*args, **kwargs) | {"decision": "hold", "failed": []}
+
+    monkeypatch.setattr(decision, "assess_soak", unnamed_failure)
+    answer = d.assess(data, scope, gates.SHIPPED)
+    assert answer.decision == "hold" and answer.problems == [PROBLEMS["count"]]
+
+
+def _short_sample_at_split_deadline(service):
     import test_phase12_website_canary as web
 
     end = d.OPENED + timedelta(days=7)
@@ -494,7 +517,28 @@ def test_split_deadline_precedes_window_deadline_without_a_wait_instruction(serv
     else:
         data, scope = d.full_case(gates.SHIPPED, total=199)
         d.age_window(data, scope, end)
+    return data, scope
+
+
+@pytest.mark.parametrize("service", [d.API, d.WEB])
+def test_split_deadline_precedes_window_deadline_without_a_wait_instruction(service):
+    data, scope = _short_sample_at_split_deadline(service)
     answer = d.assess(data, scope, gates.SHIPPED)
     assert answer.decision == "rollback" and answer.causes == ["sample_deadline"]
     assert not set(answer.problems).intersection(PROBLEMS.values())
     assert answer.record["answer_requests"] == 199
+
+
+@pytest.mark.parametrize("service", [d.API, d.WEB])
+@pytest.mark.parametrize("fault", ["interval", "split"])
+def test_split_deadline_retains_the_traffic_fault(service, fault):
+    data, scope = _short_sample_at_split_deadline(service)
+    interval = data["traffic_intervals"][0]
+    if fault == "interval":
+        interval["until"] = d.utc(d.OPENED + timedelta(days=7) - timedelta(hours=1))
+    else:
+        interval["traffic"][0]["percent"] = 11
+    answer = d.assess(data, scope, gates.SHIPPED)
+    assert answer.decision == "rollback"
+    assert answer.causes == ["sample_deadline", "evidence_missing"]
+    assert [p for p in answer.problems if p.startswith("refused: canary window:")] == [PROBLEMS[fault]]

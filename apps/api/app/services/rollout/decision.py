@@ -908,8 +908,7 @@ def _website_window(packet, ctx, export, statement, answer):
                         incumbent=ctx.incumbent, since=scope.since, until=scope.until)
     sample = _website_sample(parts) if parts else None
     if fault or sample is None:
-        if "sample_deadline" not in answer.signals:
-            answer.hold(WINDOW_PROBLEMS[fault or "count"])
+        answer.hold(WINDOW_PROBLEMS[fault or "count"])
         return
     total, timely = sample
     answer.measurements.update(window={"since": _utc(scope.since), "until": _utc(scope.until)},
@@ -959,10 +958,11 @@ def _window(packet, ctx, export, statement, smoke, reports, answer):
                                    timely_answer_requests=soak["timely_answer_requests"])
     if soak["decision"] == "rollback" and ctx.canary_pass is None:
         answer.add("sample_deadline", evidence=("sample_deadline", "log_export"))
-    elif soak["decision"] != "pass" and "sample_deadline" not in answer.signals:
-        # The split can have expired before this review window reaches seven days.
+    elif soak["decision"] != "pass":
+        # The split can expire before this window reaches seven days. Waiting then cannot help.
         for part in soak["failed"] or ["count"]:
-            answer.hold(WINDOW_PROBLEMS[part])
+            if part not in ("volume", "time") or "sample_deadline" not in answer.signals:
+                answer.hold(WINDOW_PROBLEMS[part])
 
 
 def _utc(value):
