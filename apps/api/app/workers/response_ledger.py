@@ -24,11 +24,8 @@ CLOUD_SQL_CONNECTION_NAME is set), so the runbook's production checks need no wo
                             --expect-head set to the export's last head, the restored chain must reach it
                             (spec 18.7 E12). A ledger that already holds records, or a line that does not extend
                             the chain, is refused and nothing is written.
-  --check-provenance        also compares every record stamped with the configuration package in force with that
-                            package's pins (ledger.ledger_provenance; F-2's audit until a provider prompt exists,
-                            DI-49): the evidential prompt hash and ids of its pipeline. A difference logs a
-                            `provenance` block with its problems and status provenance_mismatch.
-Exit codes: 0 ok, 1 broken, a provenance mismatch, failed or a refused restore, 2 a usage error.
+  --check-provenance        compare each row with its own shipped package. Report uncompared rows separately.
+Exit codes: 0 ok, 1 broken, provenance_mismatch, provenance_incomplete, failed or a refused restore, 2 a usage error.
 Run as: python -m app.workers.response_ledger [--expect-head SEQ:HASH] [--coverage-since ISO8601]
         [--coverage-horizon-s N] [--export PATH] [--restore PATH] [--check-provenance]
 """
@@ -46,6 +43,7 @@ from app.core.structured_logging import FIELDS
 from app.services.ledger import (
     LedgerRestoreRefused,
     export_ledger,
+    ledger_check_status,
     ledger_coverage,
     ledger_provenance,
     parse_head,
@@ -87,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--export", type=Path, default=None, help="also write every record as JSON lines to this path (outside the application tree)")
     parser.add_argument("--restore", type=Path, default=None, help="first re-insert an --export file into an empty ledger")
     parser.add_argument("--check-provenance", action="store_true",
-                        help="also compare each record's provenance with the configuration package's pins (DI-49)")
+                        help="compare records against their own shipped packages (DI-49)")
     args = parser.parse_args(argv)
     started = time.monotonic()
     try:
@@ -132,10 +130,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         LOGGER.exception("Response ledger check failed", extra={FIELDS: {"job": "response_ledger", "status": "failed"}})
         return 1
-    mismatch = bool(extra.get("provenance", {}).get("problem_count"))
+    status = ledger_check_status(check.ok, extra.get("provenance"))
     fields = {
         "job": "response_ledger",
-        "status": "broken" if not check.ok else "provenance_mismatch" if mismatch else "ok",
+        "status": status,
         "records": check.count,
         "first_seq": check.first_seq,
         "last_seq": check.last_seq,
@@ -149,8 +147,11 @@ def main(argv: list[str] | None = None) -> int:
     if not check.ok:
         LOGGER.error("Response ledger chain is broken", extra={FIELDS: fields})
         return 1
-    if mismatch:
-        LOGGER.error("Response ledger provenance differs from the configuration package", extra={FIELDS: fields})
+    if status == "provenance_mismatch":
+        LOGGER.error("Response ledger provenance differs from the package pins", extra={FIELDS: fields})
+        return 1
+    if status == "provenance_incomplete":
+        LOGGER.error("Response ledger provenance has uncompared records", extra={FIELDS: fields})
         return 1
     LOGGER.info("Response ledger chain verified", extra={FIELDS: fields})
     return 0

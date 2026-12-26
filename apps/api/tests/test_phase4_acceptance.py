@@ -692,8 +692,15 @@ def test_plan_g_ledger_v2_is_additive_and_old_records_still_verify(isolated, tmp
     assert provenance["problem_count"] == 0
     script = REPO_ROOT / "scripts" / "verify_ledger.py"
     url = engine.url.render_as_string(hide_password=False)
-    completed = subprocess.run([sys.executable, str(script), "--database-url", url, "--check-provenance"], capture_output=True, text=True, timeout=180)
-    assert completed.returncode == 0, completed.stderr
+    command = [sys.executable, str(script), "--database-url", url]
+    chain = subprocess.run(command, capture_output=True, text=True, timeout=180)
+    assert chain.returncode == 0 and json.loads(chain.stdout)["status"] == "ok"
+    # make_entry uses an unshipped hash. Its link verifies, but the provenance reader cannot compare its pins.
+    completed = subprocess.run([*command, "--check-provenance"], capture_output=True, text=True, timeout=180)
+    report = json.loads(completed.stdout)
+    assert completed.returncode == 1 and report["status"] == "provenance_incomplete"
+    audit = report["provenance"]
+    assert (audit["checked"], audit["not_compared"], audit["problem_count"]) == (2, 1, 0)
     restored_url = str(tmp_path / "restored.db")
     restored = create_engine(f"sqlite:///{restored_url}")
     Base.metadata.create_all(restored)

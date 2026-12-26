@@ -528,6 +528,9 @@
       "_open_item_problems": "3f7558760cd7b1fc096e8bc27840cd0942e67050b85f1353bc4624efa350acb7",
       "test_the_acceptance_rows_name_the_open_items": "7a9ef22da3d1aa94d49ff5c3661383ab11f395ea68d5e3307889633fb1f220b7"
     },
+    "test_phase4_acceptance.py": {
+      "test_plan_g_ledger_v2_is_additive_and_old_records_still_verify": "504608ef1ccf6e5eaf530a45e52c2a1d7bb1a32bad2ed3f6c3e2fffd5108e04b"
+    },
     "test_phase5_acceptance.py": {
       "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
     },
@@ -536,7 +539,8 @@
       "test_pre_send_lease_transfers_once_and_preserves_first_seen": "5e1cd337b18b0620bb50c0dea64c39b717c3f82150dc67e509fcd4a55120ecd5"
     },
     "test_response_ledger_provenance.py": {
-      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448"
+      "test_l7_package_v2_pins_the_legacy_path_and_package_check_compares_it": "dd25ec2c37f5207da3bd697dc195015457148bfefeb38f771f91c4274c976448",
+      "test_l7_the_provenance_audit_passes_on_the_records_the_code_writes_and_names_each_record_that_differs": "ebc55ee92692695c399272d176ac522d7de6e3e863af0a6ebf662c1fca1ccdf7"
     },
     "test_rollback_by_digest.py": {
       "test_an_api_plan_has_the_check_of_the_startup_probe_before_the_digest_deploy": null,
