@@ -1,4 +1,4 @@
-"""Phase 3 DI-49. One chain can contain different released packages and prompt generations."""
+"""Ledger audit of every shipped package (DI-49). One chain can contain different released packages and prompt generations."""
 
 from collections import Counter
 from dataclasses import replace
