@@ -55,6 +55,7 @@ PHASE8_TABLES = {
 PHASE11_REVISION = "20261128_phase11_operations"
 PHASE11_TABLES = {"gateway_budget_windows"}
 SLICE_A_REVISION = "20261204_d21_outbox_slice_a"
+PROJECT_SUBMISSION_REVISION = "20261226_project_submission"
 SLICE_A_TABLES = {"tutor_provider_attempts", "tutor_provider_key_tombstones", "tutor_provider_replay_links",
                   "tutor_provider_accounting_movements", "tutor_provider_dispatch_policy", "tutor_provider_invoice_months"}
 
@@ -138,9 +139,12 @@ def test_e10_the_absolute_downgrade_target_is_safe_in_every_stamp_state_the_runb
         with engine.connect() as connection:
             assert compare_metadata(MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata) == []
         engine.dispose()
-        assert _alembic(fresh_database_url, "stamp", SLICE_A_REVISION).returncode == 0
+        assert _alembic(fresh_database_url, "stamp", PROJECT_SUBMISSION_REVISION).returncode == 0
         checked = _alembic(fresh_database_url, "check")  # the runbook's comparison once stamped: nothing pending
         assert checked.returncode == 0 and "No new upgrade operations detected" in (checked.stdout + checked.stderr), checked.stderr[-2000:]
+        down = _alembic(fresh_database_url, "downgrade", SLICE_A_REVISION)
+        assert down.returncode == 0 and _stamp(engine) == [SLICE_A_REVISION]
+        assert _tables(engine) == everything
         down = _alembic(fresh_database_url, "downgrade", PHASE11_REVISION)
         assert down.returncode == 0, down.stderr[-2000:]
         assert _tables(engine) == everything - SLICE_A_TABLES and _stamp(engine) == [PHASE11_REVISION]
@@ -259,6 +263,8 @@ def test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp(fresh_database
         assert upgraded.returncode == 0, upgraded.stderr[-2000:]
         assert SLICE_A_TABLES.isdisjoint(_tables(engine))
         upgraded = _alembic(fresh_database_url, "upgrade", SLICE_A_REVISION)
+        assert upgraded.returncode == 0 and _stamp(engine) == [SLICE_A_REVISION]
+        upgraded = _alembic(fresh_database_url, "upgrade", PROJECT_SUBMISSION_REVISION)
         assert upgraded.returncode == 0, upgraded.stderr[-2000:]
         checked = _alembic(fresh_database_url, "check")
         assert checked.returncode == 0 and "No new upgrade operations detected" in (checked.stdout + checked.stderr), checked.stderr[-2000:]

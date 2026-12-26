@@ -640,6 +640,9 @@
       "test_every_committed_release_manifest_passes_the_governed_read_and_the_rollback_target_still_plans": "9f4352cfd0f9d8e46d7db18b0cc1423f54943f1cc294b3b36597f1f22870aae0",
       "test_the_governed_reader_takes_no_configuration_package_from_the_environment": null
     },
+    "test_phase11_migrations.py": {
+      "test_phase11_revision_up_down_up": "13b4ab394c6422b6f744a908e5436d115fb75a0d27edae2c9c12c1f4195dc78b"
+    },
     "test_phase11_operations_docs.py": {
       "_phase11_python_test_modules": "39e6948820b9c1da4a629dee9eac1dd0e3ff483a25635e89a19ffd8c5321bf72"
     },
@@ -683,11 +686,21 @@
     "test_phase5_acceptance.py": {
       "test_phase5_docs_the_runbooks_and_registers_state_the_gateway_s_operations_exactly": "dfb181072e0c492e8bd728c7cf4822162510df0d28d570418e7c2f59fcb866f2"
     },
+    "test_phase6_acceptance.py": {
+      "test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_head": "ca5845b0d40abb4515c5e1af6e1b0bfdee0f4deb149c8cd114b649e4344fd87e"
+    },
     "test_phase7_acceptance.py": {
       "test_ac_7_6_a_package_version_that_is_not_major_minor_patch_is_a_refusal_not_a_traceback": "09ccb8853bc8eb789f5d783e15b0f7b4c9cb6c07ab8d5959372bfb90ab1417ab",
+      "test_plan_e_the_phase_7_downgrade_refuses_while_ehmf_stops_holds_rows_and_the_table_refuses_truncate": "dbb9be912270e36fd45210232007f55bebe514e11f2c29e89f34b97152bca2af",
       "test_plan_g_v5_stays_readable_and_v6_parses_v1_to_v4_records": "5051045465cd76913226aebadd3339cca2eac4ab112ee2853d2ed4e57a3f33b2",
       "test_plan_l_reloading_the_prior_package_clears_the_revert_state": "b2e713b6ee4c719261de9be3c92595910e816acf66a8ad941778e3499ae05dd8",
       "test_the_ehmf_vocabulary_lives_in_one_module": "80bb29755c5164cc3defbcee08b505b44a4eb537d20b3670d91a04a82781f996"
+    },
+    "test_phase9_acceptance.py": {
+      "test_plan_e_the_phase_9_revision_is_additive_reversible_and_keeps_its_rows": "e83d19305290f7840d2408636438ea9a2c8d03736cedb76e5d659cb5d75110e6"
+    },
+    "test_provider_attempt_migration.py": {
+      "test_agreed_attempt_head_extends_operations": "7779adbffea214d792062cf18ea3953f4547233eb3be2fe36cbb67bec167b053"
     },
     "test_provider_attempts.py": {
       "grounded_api": "fd67a92f703fe0b4dd3873ba511a571d28596003cf208ec4219ea2d30496b53e",
@@ -696,6 +709,11 @@
     "test_ranking_units.py": {
       "test_package_v6_refuses_a_fake_generate_rule": "df3f9a858b9d7e6fcfad3ffc37ef1f91b072ac43b85c048bae6a69b9c2ccf315",
       "test_the_ranking_schema_number_is_one_constant_and_no_schema_rule_compares_with_a_literal_number": "c3cd95efe6430059f451e8b3fb71de3ef023e1625d9222d729b329c17f0ac347"
+    },
+    "test_response_ledger_migrations.py": {
+      "PROJECT_SUBMISSION_REVISION": null,
+      "test_e10_the_absolute_downgrade_target_is_safe_in_every_stamp_state_the_runbook_allows": "efc18cd6b8e7ba568689ede4195e5bcbe2434545956ba8c7446af4866e8692fe",
+      "test_f14_the_forward_alembic_step_runs_only_on_a_phase2_stamp": "a3ff089fbf49a25568f223dd673837c5984fd5c8c4d7c2f9e563dbad99d93d17"
     },
     "test_response_ledger_provenance.py": {
       "V2_RAW": "3bb8e6b478b48a86a4eff058827bf5619fd2f242a98a5dc4ba64dc2e5472a69b",

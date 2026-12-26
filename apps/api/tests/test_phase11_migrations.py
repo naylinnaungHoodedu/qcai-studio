@@ -158,7 +158,8 @@ def test_phase11_revision_up_down_up(fresh_database_url):
 
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     assert script.get_heads() == [SCHEMA_REVISION] and len(SCHEMA_REVISION) <= 32
-    assert script.get_revision(SCHEMA_REVISION).down_revision == PHASE11_REVISION
+    assert script.get_revision(SCHEMA_REVISION).down_revision == "20261204_d21_outbox_slice_a"
+    assert script.get_revision("20261204_d21_outbox_slice_a").down_revision == PHASE11_REVISION
     assert script.get_revision(PHASE11_REVISION).down_revision == PHASE8_REVISION
     engine = _at_phase11(fresh_database_url)
     try:

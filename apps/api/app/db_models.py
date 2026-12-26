@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CHAR, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -294,6 +294,12 @@ class LearningPulse(Base):
 
 class ProjectSubmission(Base):
     __tablename__ = "project_submissions"
+    __table_args__ = (
+        Index("uq_project_submissions_user_request_key", "user_id", "request_key_sha256", unique=True),
+    )
+
+    request_key_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    request_body_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[str] = mapped_column(String(255), index=True)

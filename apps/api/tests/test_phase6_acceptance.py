@@ -1338,9 +1338,11 @@ def test_phase6_docs_the_phase_3_rollback_checks_the_stamp_against_the_current_h
     runbook = (REPO_ROOT / "infra" / "cloudrun" / "deployment.md").read_text(encoding="utf-8")
     step = runbook.split("3. **Check the stamp:** `alembic current`.", 1)[1].split("\n4. ", 1)[0]
     # Slice A must retire its financial fences before an operator can start the Phase 11 downgrade sequence.
-    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261204_d21_outbox_slice_a"]
+    assert re.findall(r"`([0-9a-z_]+) \(head\)`", step) == [SCHEMA_REVISION] == ["20261226_project_submission"]
     head_bullet = next(line for line in step.splitlines() if f"`{SCHEMA_REVISION} (head)`" in line)
-    assert "alembic downgrade 20261128_phase11_operations" in head_bullet and "refuses" in head_bullet
+    assert "alembic downgrade 20261204_d21_outbox_slice_a" in head_bullet and "refuses" in head_bullet
+    slice_a = next(line for line in step.splitlines() if line.strip().startswith("- `20261204_d21_outbox_slice_a`:"))
+    assert "alembic downgrade 20261128_phase11_operations" in slice_a and "refuses" in slice_a
     phase11_bullet = next(line for line in step.splitlines() if line.strip().startswith("- `20261128_phase11_operations`:"))
     assert "alembic -x allow_phase11_drop=true downgrade 20261123_phase8_learner" in phase11_bullet
     assert phase11_bullet.index("allow_phase11_drop=true") < phase11_bullet.index("alembic downgrade 20261123_phase9_ranking")

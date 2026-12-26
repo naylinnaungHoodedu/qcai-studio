@@ -3,6 +3,8 @@ import logging
 
 from sqlalchemy import Connection, Engine, inspect
 
+from app.core import project_submission_schema_v1 as receipts
+from app.core.log_redaction import refusal_printed
 from app.core.structured_logging import FIELDS
 from app.services.retention import SECURITY_EVENT_RETENTION_DAYS
 
@@ -105,9 +107,21 @@ def _upgrade_public_web_vitals(engine: Engine) -> None:
         )
 
 
+def _expand_project_submissions(engine: Engine) -> None:
+    # Keep ordinary starts read-only here. On an old schema release the inspection
+    # transaction before acquiring the short DDL lock and inspecting again.
+    with engine.connect() as conn:
+        if not inspect(conn).has_table(receipts.TABLE) or receipts.expanded(conn):
+            return
+    with engine.begin() as conn:
+        receipts.expand(conn)
+
+
 def run_schema_upgrades(engine: Engine) -> None:
     _add_missing_columns(engine)
     _upgrade_public_web_vitals(engine)
+    with refusal_printed(receipts.ProjectSubmissionSchemaError):
+        _expand_project_submissions(engine)
     with engine.begin() as connection:
         inspector = inspect(connection)
         tables = set(inspector.get_table_names())

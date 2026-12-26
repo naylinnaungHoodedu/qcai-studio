@@ -95,11 +95,11 @@ def class_name(kind: type) -> str:
 
 
 def sqlstate(error: BaseException) -> str | None:
-    """The SQLSTATE of a database error, or of the SQLAlchemy error around it: psycopg's attribute, or field "C" of
+    """The SQLSTATE of a database error, or of the SQLAlchemy error around it: psycopg's sqlstate or pgcode, or field "C" of
     pg8000's error. Only a five-character code is one."""
     original = getattr(error, "orig", None)
     original = error if original is None else original
-    codes = [getattr(original, "sqlstate", None)]
+    codes = [getattr(original, "sqlstate", None), getattr(original, "pgcode", None)]
     codes += [fields.get("C") for fields in getattr(original, "args", ())[:1] if isinstance(fields, dict)]
     return next((code for code in codes if type(code) is str and _SQLSTATE.fullmatch(code)), None)
 

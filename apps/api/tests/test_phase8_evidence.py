@@ -355,7 +355,7 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
     from sqlalchemy.orm import Session
 
     from app.db_models import Base, LearnerRecord, LearnerRecordOperation, LearnerReplica
-    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, SLICE_A_REVISION, _alembic, _stamp
+    from test_response_ledger_migrations import PHASE8_REVISION, PHASE9_REVISION, PROJECT_SUBMISSION_REVISION, SLICE_A_REVISION, _alembic, _stamp
 
     models = (LearnerRecord, LearnerReplica, LearnerRecordOperation)
 
@@ -389,8 +389,11 @@ def test_plan_g_the_phase8_revision_accepts_create_all_tables_an_early_guard_tab
             "key_digest", "erased", "erasure_epoch", "last_used_at",
         }
         assert rows(engine) == original_rows
-        # alembic check needs the head: apply every later revision through Slice A before checking the metadata.
+        # Check the learner rows again on both sides of the project receipt expansion.
         upgrade = _alembic(fresh_database_url, "upgrade", SLICE_A_REVISION)
+        assert upgrade.returncode == 0, upgrade.stderr
+        assert rows(engine) == original_rows
+        upgrade = _alembic(fresh_database_url, "upgrade", PROJECT_SUBMISSION_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         assert rows(engine) == original_rows
         check = _alembic(fresh_database_url, "check")

@@ -53,7 +53,8 @@ def migrate(url, *args):
 
 def test_agreed_attempt_head_extends_operations():
     script = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == ["20261226_project_submission"]
+    assert script.get_revision("20261226_project_submission").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == PHASE11_REVISION
 
 
