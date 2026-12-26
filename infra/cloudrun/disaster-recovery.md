@@ -36,7 +36,7 @@ The database tier: the Cloud SQL instance `qcai-db` (PostgreSQL 16) with every t
 
 Restore, count, verify, then and only then connect any API or job. The retention job is paused before all of them.
 
-1. **Pause the retention job first.** The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore starts, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass):
+1. **Pause the retention job first.** Pause the triggers for any existing [ledger and V3 jobs](scheduled-jobs.md) here too and drain active executions. After verification and erasure clearance, repoint and verify each existing job before resuming it in step 7. The daily retention job is a separate Cloud Run job (`retention-job.md`) with its own `CLOUD_SQL_CONNECTION_NAME`. Its scheduler is paused before the restore starts, so neither it nor any API start-up deletes rows before the count (start-up runs the same retention pass):
 
 ```bash
 gcloud scheduler jobs pause qcai-retention-daily --location us-central1   # cloud write, D-05 approval
