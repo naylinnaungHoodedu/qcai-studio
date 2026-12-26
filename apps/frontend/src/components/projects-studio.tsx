@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { FormEvent, startTransition, useDeferredValue, useEffect, useState } from "react";
+import { FormEvent, startTransition, useEffect, useRef, useState } from "react";
 
 import {
   createProjectSubmission,
@@ -52,6 +52,9 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     confidence_level: 3,
   });
   const [liveFeedback, setLiveFeedback] = useState<RealtimeFeedback | null>(null);
+  const [liveFeedbackFailed, setLiveFeedbackFailed] = useState(false);
+  // Counts the drafts, so that an answer can tell whether its own draft is still the newest.
+  const draftNumber = useRef(0);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
 
@@ -76,21 +79,18 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   });
 
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];
-  const deferredDraft = useDeferredValue(`${submission.solution_summary}\n${submission.implementation_notes}`);
+  const selectedSlug = selectedProject?.slug;
+  const selectedTitle = selectedProject?.title;
+  const draft = `${submission.solution_summary}\n${submission.implementation_notes}`;
   const publicSubmissionCount = (catalogQuery.data ?? []).reduce((total, project) => total + project.submitted_count, 0);
   const publicReviewCount = (catalogQuery.data ?? []).reduce((total, project) => total + project.peer_reviews_received, 0);
 
   const liveFeedbackMutation = useMutation({
-    mutationFn: () =>
-      requestRealtimeFeedback({
-        context_type: "project_submission",
-        content: `${selectedProject?.title ?? "Project"}\n${deferredDraft}`.trim(),
-        project_slug: selectedProject?.slug,
-      }),
-    onSuccess: (result) => {
-      setLiveFeedback(result);
-    },
+    mutationFn: ({ content, projectSlug }: { content: string; projectSlug: string }) =>
+      requestRealtimeFeedback({ context_type: "project_submission", content, project_slug: projectSlug }),
   });
+  // The mutation is a new object on every render. Its mutate function stays the same, so an effect can depend on it.
+  const { mutate: requestLiveFeedback } = liveFeedbackMutation;
 
   const submitMutation = useMutation({
     mutationFn: () =>
@@ -103,6 +103,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
       }),
     onSuccess: () => {
       setSubmissionError(null);
+      setLiveFeedbackFailed(false);
       setSubmission({
         title: selectedProject ? `${selectedProject.title} submission` : "",
         solution_summary: "",
@@ -146,17 +147,41 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     },
   });
 
+  // One check for each draft of a project, after a pause in typing. Only a changed draft starts another one.
   useEffect(() => {
-    if (!selectedProject || deferredDraft.trim().length < 180) {
+    draftNumber.current += 1;
+    const number = draftNumber.current;
+    if (selectedSlug === undefined || draft.trim().length < 180) {
       return;
     }
     const timer = window.setTimeout(() => {
-      liveFeedbackMutation.mutate();
+      requestLiveFeedback(
+        { content: `${selectedTitle}\n${draft}`.trim(), projectSlug: selectedSlug },
+        {
+          onSuccess: (result) => {
+            if (draftNumber.current === number) {
+              setLiveFeedback(result);
+            }
+          },
+          onError: () => {
+            if (draftNumber.current === number) {
+              setLiveFeedbackFailed(true);
+            }
+          },
+        },
+      );
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [deferredDraft, selectedProject, liveFeedbackMutation]);
+  }, [draft, selectedSlug, selectedTitle, requestLiveFeedback]);
+
+  function clearLiveFeedback() {
+    setLiveFeedback(null);
+    setLiveFeedbackFailed(false);
+  }
 
   function selectProject(project: ProjectBrief) {
+    // At once: an answer can arrive before React has drawn the other project.
+    draftNumber.current += 1;
     startTransition(() => {
       setSelectedProjectSlug(project.slug);
       setSubmission({
@@ -165,7 +190,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
         implementation_notes: "",
         confidence_level: 3,
       });
-      setLiveFeedback(null);
+      clearLiveFeedback();
       setSubmissionError(null);
     });
   }
@@ -285,7 +310,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   rows={6}
                   value={submission.solution_summary}
                   onChange={(event) => {
-                    setLiveFeedback(null);
+                    clearLiveFeedback();
                     setSubmission((current) => ({ ...current, solution_summary: event.target.value }));
                   }}
                   placeholder="Describe the system design, decision boundary, or migration plan you are proposing."
@@ -296,7 +321,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   rows={6}
                   value={submission.implementation_notes}
                   onChange={(event) => {
-                    setLiveFeedback(null);
+                    clearLiveFeedback();
                     setSubmission((current) => ({ ...current, implementation_notes: event.target.value }));
                   }}
                   placeholder="Explain constraints, validation metrics, baselines, and failure triggers."
@@ -357,6 +382,12 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           ) : (
             <p className="muted">Start drafting the submission. Once the text is substantive, it is checked automatically against simple rules.</p>
           )}
+          {/* On the page before any failure, so the text that arrives inside it is announced. */}
+          <div aria-live="polite" role="status">
+            {liveFeedbackFailed ? (
+              <p className="muted">Automatic feedback could not be loaded. Change your draft to try again.</p>
+            ) : null}
+          </div>
         </section>
       </div>
 
