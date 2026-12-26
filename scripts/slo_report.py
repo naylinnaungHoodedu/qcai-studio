@@ -187,7 +187,7 @@ def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict
 
     A null decision after a failed preparation means the outcome is unknown, not an abstention.
     No V2 run means no observation. Null panel_mode or alignment does not change the Boolean outcomes.
-    A null age with zero open items means an empty queue and supplies no age sample.
+    An entirely empty queue contributes zero age. If an age is present, count only the age samples.
     """
     out: dict[str, Any] = {"objective": json.loads(json.dumps(entry.objective)), "burn_policy": entry.burn_policy, "severity": entry.severity}
     if entry.id in NOT_COMPUTED:
@@ -261,6 +261,7 @@ def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict
         value = _share(appended, appended + failed)
     elif entry.id == "v3-queue-age":
         ages = []
+        empty = 0
         for line in _events(lines, "v3.status"):
             queue = line.get("queue")
             if isinstance(queue, dict):
@@ -269,10 +270,12 @@ def compute_sli(entry, lines: list[dict[str, Any]], page_burn: Fraction) -> dict
                     ages.append(age)
                     continue
                 if ("age_p90_s" in queue and age is None and _counter(queue.get("open")) and queue["open"] == 0):
+                    empty += 1
                     continue
             unreadable += 1
-        counts = {"status_lines": len(ages)}
-        value = Fraction(max(ages)) if ages else None
+        counts = {"status_lines": len(ages) or empty}
+        if ages or empty:
+            value = Fraction(max(ages, default=0))
     elif entry.id == "audit-coverage":
         drawn = deliveries = 0
         for line in _events(lines, "v3.scan"):

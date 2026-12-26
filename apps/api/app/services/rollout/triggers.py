@@ -12,6 +12,7 @@ from app.services.rollout.stage_order import observed_canary_split
 MINIMUM_SOAK = timedelta(hours=24)
 SAMPLE_DEADLINE = timedelta(days=7)
 MINIMUM_ANSWER_REQUESTS = 200
+ENVIRONMENT_SLIS = frozenset({"v3-queue-age", "audit-coverage"})
 
 
 def instant(value):
@@ -143,7 +144,35 @@ def _measurement(entry, row, lines, native_fields):
     return "met" if meets else "missed"
 
 
-def compare_slos(report, package, *, native_count_fields, service, candidate, incumbent, since, until):
+def environment_events(package):
+    return {entry.source["event"]: entry.id for entry in package.operations.slo if entry.id in ENVIRONMENT_SLIS}
+
+
+def undated_observations(lines, package):
+    """Bounded reports omit undated observations. Only the export reader can flag these gaps."""
+    events = environment_events(package)
+    missing = set()
+    for line in lines:
+        if line["revision"] == "unknown" and instant(line["time"]) is None:
+            event = line["payload"].get("event")
+            if isinstance(event, str) and event in events:
+                missing.add(events[event])
+    return missing
+
+
+def _job_row(report, serving_lines):
+    rows = [r for r in report["revisions"] if isinstance(r, dict) and r.get("revision") == "unknown"]
+    if len(rows) == 1:
+        row = rows[0]
+        size = row.get("lines")
+        if (_count(size) and 0 < size <= report["window"]["lines"] - serving_lines
+                and isinstance(row.get("slis"), dict)):
+            return row
+    return None
+
+
+def compare_slos(report, package, *, native_count_fields, service, candidate, incumbent, since, until,
+                 undated=frozenset()):
     """Evaluate the SLI condition against independently supplied release identities and the exact window."""
     result = {"decision": "hold", "condition": "canary_sli_comparison", "promotion_authorized": False,
               "rollback_slis": [], "shared_ot_misses": [], "hold_slis": [], "not_reported": {}, "problems": []}
@@ -160,7 +189,8 @@ def compare_slos(report, package, *, native_count_fields, service, candidate, in
         result["problems"].append("report does not establish the candidate package and observation window")
         return result
     sides = {label: _revision_slis(report, label, identity) for label, identity in (("canary", candidate), ("incumbent", incumbent))}
-    if sum(report["comparison"][label]["lines"] for label, rows in sides.items() if rows is not None) > report["window"]["lines"]:
+    serving_lines = sum(report["comparison"][label]["lines"] for label, rows in sides.items() if rows is not None)
+    if serving_lines > report["window"]["lines"]:
         result["problems"].append("revision line counts exceed the observation window total")
         return result
     for side, rows in sides.items():
@@ -170,14 +200,23 @@ def compare_slos(report, package, *, native_count_fields, service, candidate, in
     result["releases"] = {label: dict(zip(("revision", "commit", "digest"), identity, strict=True))
                           for label, identity in (("canary", candidate), ("incumbent", incumbent))}
     result["measurements"] = {}
+    job = _job_row(report, serving_lines)
     for entry in package.operations.slo:
         states = {}
         values = {}
+        # A missing release identity cannot turn a shared breach into a candidate-only miss.
+        shared = entry.id in ENVIRONMENT_SLIS
         for side, rows in sides.items():
-            states[side] = None
+            source = job if shared else report["comparison"].get(side)
+            if shared:
+                rows = job["slis"] if job else None
+            state = None
             if rows is not None and entry.id in native_count_fields:
-                states[side] = _measurement(entry, rows.get(entry.id), report["comparison"][side]["lines"], native_count_fields[entry.id])
-            values[side] = rows[entry.id]["value"] if states[side] is not None else None
+                state = _measurement(entry, rows.get(entry.id), source["lines"], native_count_fields[entry.id])
+                if entry.id in undated and not (entry.slo_class == "OT" and state == "missed"):
+                    state = None
+            states[side] = state
+            values[side] = rows[entry.id]["value"] if state is not None else None
             if states[side] is None:
                 result["not_reported"].setdefault(side, []).append(entry.id)
         result["measurements"][entry.id] = values
@@ -202,25 +241,25 @@ def compare_slos(report, package, *, native_count_fields, service, candidate, in
     return result
 
 
-def continuous_split(intervals, *, service, candidate, incumbent, since, until):
-    """The observed traffic covers the whole window without a gap, at exactly 10/90 on both releases."""
+def split_fault(intervals, *, service, candidate, incumbent, since, until):
+    """Return the first failed part, checking the split before the bounds of each row."""
     cursor = since
-    if not isinstance(intervals, list):
-        return False
+    if not isinstance(intervals, list) or not intervals:
+        return "interval"
     for interval in intervals:
         if not observed_canary_split(interval, service, candidate, incumbent):
-            return False
+            return "split"
         start, end = instant(interval.get("since")), instant(interval.get("until"))
         if start != cursor or end is None or not cursor < end <= until:
-            return False
+            return "interval"
         cursor = end
-    return cursor == until
+    return None if cursor == until else "interval"
 
 
 def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumbent, since, until, now=None):
     """Count response log lines on the candidate in a trusted full-window export. The end is exclusive."""
     result = {"decision": "hold", "condition": "canary_soak", "promotion_authorized": False,
-              "answer_requests": None, "timely_answer_requests": None, "reason": "invalid soak scope"}
+              "answer_requests": None, "timely_answer_requests": None, "reason": "invalid soak scope", "failed": []}
     since, until = instant(since), instant(until)
     now = datetime.now(UTC) if now is None else instant(now)
     if (since is None or until is None or now is None or since >= until or until > now or not isinstance(lines, list)
@@ -228,10 +267,13 @@ def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumben
                        for side in (candidate, incumbent)) or candidate[0] == incumbent[0]):
         return result
     result["reason"] = "continuous canary split not established"
-    if not continuous_split(intervals, service=service, candidate=candidate, incumbent=incumbent, since=since, until=until):
+    fault = split_fault(intervals, service=service, candidate=candidate, incumbent=incumbent, since=since, until=until)
+    if fault:
+        result["failed"] = [fault]
         return result
 
     result["reason"] = "canary request volume not established"
+    result["failed"] = ["count"]
     observed_http = answers = timely = 0
     for line in lines:
         if not isinstance(line, dict):
@@ -265,9 +307,14 @@ def assess_soak(lines, intervals, *, answer_routes, service, candidate, incumben
         return result
     elapsed = until - since
     result.update(answer_requests=answers, timely_answer_requests=timely, elapsed_seconds=int(elapsed.total_seconds()))
+    result["failed"] = []
+    if timely < MINIMUM_ANSWER_REQUESTS:
+        result["failed"].append("volume")
+    if elapsed < MINIMUM_SOAK:
+        result["failed"].append("time")
     if elapsed >= SAMPLE_DEADLINE and timely < MINIMUM_ANSWER_REQUESTS:
         result.update(decision="rollback", reason="inconclusive at the sample deadline")
-    elif elapsed >= MINIMUM_SOAK and timely >= MINIMUM_ANSWER_REQUESTS:
+    elif not result["failed"]:
         result.update(decision="pass", reason="both soak minima met")
     else:
         result["reason"] = "minimum duration or answer-route sample not yet reached"

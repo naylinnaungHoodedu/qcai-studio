@@ -13,7 +13,7 @@ from app.services.rollout.provenance import stage_provenance_problems
 from app.services.rollout.rollback_freeze import PROTECTED_STAGES, assess_freeze
 from app.services.rollout.schema_window import check_schema_window
 from app.services.rollout.stage_order import STAGES, assess_stage_order
-from app.services.rollout.triggers import compare_slos, instant
+from app.services.rollout.triggers import ENVIRONMENT_SLIS, compare_slos, environment_events, instant
 from app.services.rollout.tutor_policy import assess_tutor_policy
 
 
@@ -320,15 +320,28 @@ def _after_window(ctx, export, reports, signals):
                               service=scope.service, candidate=new, incumbent=old, since=scope.until, until=export.end)
     # compare_slos expects a complete window. Here only rows with an actual sample are required.
     expected = {new[0]: new[1], old[0]: old[1]}
+    events = environment_events(ctx.package)
+    for line in export.lines:
+        when = instant(line["time"])
+        if line["revision"] == "unknown" and when is not None and scope.until <= when < export.end:
+            event = line["payload"].get("event")
+            if not isinstance(event, str) or event not in events:
+                signals.hold("refused: revision after --until not established")
     for row in report["revisions"]:
         revision = row["revision"]
-        if revision not in expected and revision != "unknown":
+        if revision == "unknown":
+            if any(row["slis"][name].get("counts", {}).get("unreadable") for name in ENVIRONMENT_SLIS):
+                signals.hold("refused: unreadable native measurements after --until")
             continue
-        if revision == "unknown" or row["commits"] != [expected[revision]]:
+        if revision not in expected:
+            continue
+        if row["commits"] != [expected[revision]]:
             signals.hold("refused: revision after --until not established")
             continue
         label = "canary" if row["revision"] == new[0] else "incumbent"
         for name in assessment["not_reported"].get(label, ()):
+            if name in ENVIRONMENT_SLIS:
+                continue
             metric = row["slis"][name]
             if metric.get("counts", {}).get("unreadable") or metric.get("value") is not None:
                 signals.hold("refused: unreadable native measurements after --until")

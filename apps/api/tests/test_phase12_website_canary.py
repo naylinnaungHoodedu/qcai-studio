@@ -22,7 +22,10 @@ GAP = {"not_measured": "not_established"}
 NOT_APPLICABLE = {"not_measured": "not_applicable"}
 WEEK = timedelta(days=7)
 LOG = "projects/example/logs/run.googleapis.com%2Frequests"
-SAMPLE = "refused: observation interval or sample requirement unmet"
+SAMPLE = "refused: canary window: minimum candidate requests not reached"
+SHORT = "refused: canary window: minimum time not reached"
+INTERVAL = "refused: canary window: traffic_intervals leave a gap or do not match --since and --until"
+SPLIT = "refused: canary window: traffic_intervals do not show 10/90 on both releases"
 
 
 def entry(when, revision=NEW[0], status=200, number=[0]):
@@ -676,7 +679,7 @@ def test_a_healthy_website_canary_is_promoted_and_recorded(package):
 def test_both_minima_are_needed(package, new, until, state):
     answer = judge(package, traffic(new, end=until), until=until)
     assert answer.decision == state
-    assert answer.problems == ([] if state == "promote" else [SAMPLE])
+    assert answer.problems == ([] if state == "promote" else [SAMPLE if new < 200 else SHORT])
 
 
 @pytest.mark.parametrize("bad,old_bad,old,state,cause", [
@@ -828,7 +831,7 @@ def test_the_split_must_be_observed_without_a_gap(package, fault):
             packet["traffic_intervals"] = d.MISSING
 
     held = judge(package, change=change)
-    assert held.decision == "hold" and held.problems == [SAMPLE]
+    assert held.decision == "hold" and held.problems == [SPLIT if fault in ("share", "digest") else INTERVAL]
     assert held.record["window"] == held.record["answer_requests"] == GAP
     assert held.record["slis"][ROW]["candidate"] == "200/200"
     back = judge(package, traffic(bad=2), change)

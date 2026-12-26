@@ -17,6 +17,7 @@ SEV-2. A breach of the objective goes to the daily digest (`sev2-daily-digest`).
 ## Mitigate
 
 - Work the queue (claim and adjudicate; Phase 6 runbook in [deployment.md](../deployment.md)); while D-18 is open the reviewer pool is one person.
+- The queue age describes the whole environment, not one release. During a canary a breach holds the stage (`shared_ot_miss`) and is by itself no reason to roll back.
 - During a canary, check whether the signal concerns the candidate, and follow [canary-rollback](canary-rollback.md).
 
 ## Verify

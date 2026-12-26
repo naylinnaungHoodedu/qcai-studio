@@ -1444,6 +1444,11 @@ def test_extreme_numbers_never_hide_a_confirmed_miss(tmp_path, monkeypatch, caps
             for seconds in (1, 2):
                 lines.append(dict(run, time=d.utc(d.START + d.timedelta(seconds=seconds)), cost_units=9*10**4299))
     code, result = _call_plan(monkeypatch, capsys, data, scope, manifest)
+    if metric == "v3-queue-age":
+        assert code == 1 and result["decision"] == "hold" and not result["plan"]
+        assert result["breached"] == {"shared_ot_miss": [metric]}
+        assert result["causes"] == ["shared_ot_miss"]
+        return
     assert code == 3 and result["decision"] == "rollback"
     assert result["plan"] == [_expected_command(d.API, d.sides()[1][0])]
     cause = "eg_sli_miss" if metric == "verification-completion" else "ot_sli_miss"

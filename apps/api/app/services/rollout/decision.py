@@ -12,13 +12,20 @@ from app.services.rollout.stage_order import OrderRefused, assess_stage_order, o
 from app.services.rollout.canary_cusum import apply_exported_alarms, assess_cusum
 from app.services.rollout.cohort import cohort_observation
 from app.services.rollout.stop_events import assess_stop_events
-from app.services.rollout.triggers import assess_soak, compare_slos, continuous_split, instant
+from app.services.rollout.triggers import assess_soak, compare_slos, instant, split_fault, undated_observations
 
 
 CAUSES = ("stop_the_line", "cusum_alarm", "eg_sli_miss", "ot_sli_miss", "smoke_failed", "sample_deadline",
           "operator_decision", "shared_ot_miss", "hold_sli_miss", "evidence_missing", "checks_passed")
 PACKET_KEYS = ("record_files", "live", "export", "traffic_intervals", "health", "ready", "ranking_rows",
                "x5_closures", "smoke", "main_ci", "operator_statement", "supplied_slis")
+WINDOW_PROBLEMS = {
+    "interval": "refused: canary window: traffic_intervals leave a gap or do not match --since and --until",
+    "split": "refused: canary window: traffic_intervals do not show 10/90 on both releases",
+    "count": "refused: canary window: candidate requests cannot be counted",
+    "volume": "refused: canary window: minimum candidate requests not reached",
+    "time": "refused: canary window: minimum time not reached",
+}
 UNAVAILABLE = {"not_measured": "not_established"}
 UNREACHABLE = {"not_measured": "unreachable"}
 UNREPORTED = {"not_measured": "not_reported_by_service"}
@@ -745,7 +752,7 @@ def _compare(ctx, export, statement, supplied, reports, answer):
     _supplement(report, ctx, supplied, privacy)
     result = compare_slos(report, package, native_count_fields=reports.native_count_fields(package),
                           service=scope.service, candidate=scope.candidate, incumbent=ctx.incumbent,
-                          since=scope.since, until=scope.until)
+                          since=scope.since, until=scope.until, undated=undated_observations(export.lines, package))
     catalogue = {e.id: e for e in package.operations.slo}
     # An unbound revision invalidates its log measurements, not the separately bound observations.
     # Rejudge both sides together. A missing incumbent log must not turn a shared miss into a rollback.
@@ -897,11 +904,11 @@ def _website_window(packet, ctx, export, statement, answer):
         _website_levels(ctx, parts, statement, supplied, answer)
     if parts and ctx.canary_pass is None:
         _website_split(parts["split"], export, answer)
+    fault = split_fault(packet.get("traffic_intervals"), service=scope.service, candidate=scope.candidate,
+                        incumbent=ctx.incumbent, since=scope.since, until=scope.until)
     sample = _website_sample(parts) if parts else None
-    if sample is None or not continuous_split(packet.get("traffic_intervals"), service=scope.service,
-                                              candidate=scope.candidate, incumbent=ctx.incumbent,
-                                              since=scope.since, until=scope.until):
-        answer.hold("refused: observation interval or sample requirement unmet")
+    if fault or sample is None:
+        answer.hold(WINDOW_PROBLEMS[fault or "count"])
         return
     total, timely = sample
     answer.measurements.update(window={"since": _utc(scope.since), "until": _utc(scope.until)},
@@ -910,8 +917,11 @@ def _website_window(packet, ctx, export, statement, answer):
     enough = timely >= records.MINIMUM_ANSWER_REQUESTS
     if elapsed >= records.SAMPLE_DEADLINE and not enough and ctx.canary_pass is None:
         answer.add("sample_deadline", evidence=("sample_deadline", "log_export"))
-    elif elapsed < records.MINIMUM_SOAK or not enough:
-        answer.hold("refused: observation interval or sample requirement unmet")
+    elif "sample_deadline" not in answer.signals:
+        if not enough:
+            answer.hold(WINDOW_PROBLEMS["volume"])
+        if elapsed < records.MINIMUM_SOAK:
+            answer.hold(WINDOW_PROBLEMS["time"])
 
 
 def _window(packet, ctx, export, statement, smoke, reports, answer):
@@ -949,7 +959,10 @@ def _window(packet, ctx, export, statement, smoke, reports, answer):
     if soak["decision"] == "rollback" and ctx.canary_pass is None:
         answer.add("sample_deadline", evidence=("sample_deadline", "log_export"))
     elif soak["decision"] != "pass":
-        answer.hold("refused: observation interval or sample requirement unmet")
+        # The split can expire before this window reaches seven days. Waiting then cannot help.
+        for part in soak["failed"] or ["count"]:
+            if part not in ("volume", "time") or "sample_deadline" not in answer.signals:
+                answer.hold(WINDOW_PROBLEMS[part])
 
 
 def _utc(value):
