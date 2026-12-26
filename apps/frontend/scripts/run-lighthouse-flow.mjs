@@ -1,8 +1,10 @@
 // Phase 11 slice 11-C (design E8, plan C2): the Lighthouse user flow. On the lesson page, each listed step is one
-// timespan around one click; INP is judged on the median of three runs per preset, < 200 ms (PD-107, provisional: D-06).
-// A run without an INP value fails its step. The nav toggle runs at phone width only, where it is shown. The only
-// allowed skip is chapter seek, printed with its reason, while the page has no chapter control (plan F23); if chapters
-// appear, the skip fails and the step must run. One JSON record, written inside --out only.
+// timespan around one click; INP is judged on the median of three runs per preset, < 200 ms (PD-107, provisional:
+// D-06). A run without an INP value fails its step. A run whose load ends in a runtime error alone is replaced by one
+// more, once per preset, before any step is timed, and stays in the record; any other runtime error is a failure
+// (FE-10). The nav toggle runs at phone width only, where it is shown. The only allowed skip is chapter seek, printed
+// with its reason, while the page has no chapter control (plan F23); if chapters appear, the skip fails and the step
+// must run. One JSON record, written inside --out only.
 //
 // Usage: node ./scripts/run-lighthouse-flow.mjs --base-url http://localhost:3000 --api-url http://127.0.0.1:8000
 //          --out <dir> --commit <ci-sha | sha> [--env ci|local] [--report-only]
@@ -24,13 +26,17 @@ import {
   checkApiSlugs,
   checkRendered,
   FLOW_INP_BELOW,
+  FLOW_RUNTIME_ERROR_REPLACEMENTS,
   FLOW_STEPS,
+  flowLoadRun,
   judgeFlow,
   labStartPage,
   parseAuditArgs,
   PRESETS,
   FLOW_RUNS,
   recordHeader,
+  replaceableRun,
+  replacedRun,
   sourceDigestOfCheckout,
   writeReport,
 } from "./audit-lib.mjs";
@@ -47,8 +53,9 @@ function pause(ms) {
 }
 
 // One run of the flow on one preset: a fresh context, Lighthouse's navigation (its emulation and throttling), the
-// rendered check, then one timespan per shown step.
-async function runFlowOnce(browser, options, preset, run) {
+// rendered check and the load's own result, then one timespan per shown step. attempt counts from 1; replacedSoFar is the
+// number of runs of this preset that were replaced. A run to replace gives { replaced } alone.
+async function runFlowOnce(browser, options, preset, attempt, replacedSoFar) {
   const entry = routeFor(FLOW_ROUTE);
   const url = new URL(entry.path, options.base).toString();
   const context = await browser.createBrowserContext();
@@ -68,15 +75,21 @@ async function runFlowOnce(browser, options, preset, run) {
   const timed = [];
   try {
     const flow = await startFlow(page, {
-      name: `lesson flow (${preset}, run ${run + 1})`,
+      name: `lesson flow (${preset}, run ${attempt})`,
       config: preset === "desktop" ? desktopConfig : undefined,
       flags: { logLevel: "error", blankPage: labStartPage(url) },
     });
     await flow.navigate(url, { name: "load" });
     const rendered = checkRendered(entry.expect, { ...(await observePage(page)), status, failedResponses },
       { siteOrigin: options.base, apiOrigin: options.api });
+    problems.push(...rendered.problems.map((problem) => `did not render: ${problem}`));
+    // FE-10: read before any step is timed, so a replaced run never holds an INP and no slow step is measured again.
+    const load = flowLoadRun((await flow.createFlowResult()).steps.find((item) => item.name === "load")?.lhr, problems);
+    if (replaceableRun(load, replacedSoFar, FLOW_RUNTIME_ERROR_REPLACEMENTS)) {
+      return { replaced: replacedRun(attempt, load) };
+    }
+    problems.push(...load.own.map((problem) => `load: ${problem}`));
     if (!rendered.ok) {
-      problems.push(...rendered.problems.map((problem) => `did not render: ${problem}`));
       return { presence, inp: {}, problems, benchmarkIndex: null };
     }
     for (const step of FLOW_STEPS.filter((item) => item.presets.includes(preset))) {
@@ -122,12 +135,23 @@ async function main() {
   await checkApiSlugs(options.api, API_SLUGS);
   const launched = await launchAuditChrome();
   const runs = [];
+  const replaced = [];
   try {
     for (const preset of PRESETS) {
+      let attempt = 0;
+      let replacedSoFar = 0;
       for (let run = 0; run < FLOW_RUNS; run += 1) {
-        const once = await runFlowOnce(launched.browser, options, preset, run);
-        runs.push({ preset, run: run + 1, ...once });
-        console.log(`${preset} run ${run + 1}: benchmarkIndex ${once.benchmarkIndex}; INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
+        attempt += 1;
+        let once = await runFlowOnce(launched.browser, options, preset, attempt, replacedSoFar);
+        while (once.replaced) {
+          replaced.push({ preset, ...once.replaced });
+          console.log(`${preset} run ${attempt} ended in ${once.replaced.problem} with no load measurement; one more run replaces it`);
+          replacedSoFar += 1;
+          attempt += 1;
+          once = await runFlowOnce(launched.browser, options, preset, attempt, replacedSoFar);
+        }
+        runs.push({ preset, run: attempt, ...once });
+        console.log(`${preset} run ${attempt}: benchmarkIndex ${once.benchmarkIndex}; INP ${JSON.stringify(once.inp)}${once.problems.length ? `; ${once.problems.join("; ")}` : ""}`);
       }
     }
   } finally {
@@ -169,6 +193,8 @@ async function main() {
     failures: [...summary.failures, ...problems],
     steps: summary.steps,
     measured: steps,
+    // FE-10: each replaced run by its attempt, with its runtime error and its own values, as in the lab's record.
+    replaced,
     // L81-1: the timespans run unthrottled; each run's benchmark index, from its navigation.
     timespansThrottled: false,
     benchmark: runs.map((item) => ({ preset: item.preset, run: item.run, benchmarkIndex: item.benchmarkIndex })),

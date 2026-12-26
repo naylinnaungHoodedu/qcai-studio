@@ -1148,6 +1148,8 @@ export function recordHeader({ tool, commit, env, chrome, toolVersion, digest, n
 // failure. A replaced run's own values stay in the record beside it (the runner's replaced entry), so a value a
 // runtime error leaves (an accessibility score) is kept, though no median reads it.
 export const RUNTIME_ERROR_REPLACEMENTS = Math.ceil(RUNS / 3);
+// FE-10: the flow's load step follows the same rule, one replacement per three runs, so its three runs have one.
+export const FLOW_RUNTIME_ERROR_REPLACEMENTS = Math.ceil(FLOW_RUNS / 3);
 export const LOAD_MEASUREMENTS = Object.freeze(["cls", "lcp", "tbt", "fcp", "observedFcp", "observedLcp"]);
 
 // The load measurements a run holds, by name; the performance score is "performance score".
@@ -1175,9 +1177,9 @@ export function replacedRun(attempt, once) {
 }
 
 // once: runOnce's result, { problems, run }.
-export function replaceableRun(once, replacedSoFar) {
+export function replaceableRun(once, replacedSoFar, allowed = RUNTIME_ERROR_REPLACEMENTS) {
   const problems = once?.problems;
-  return replacedSoFar < RUNTIME_ERROR_REPLACEMENTS && Array.isArray(problems) && problems.length === 1
+  return replacedSoFar < allowed && Array.isArray(problems) && problems.length === 1
     && /^runtime error [A-Z_]+$/.test(String(problems[0])) && loadMeasurements(once?.run).length === 0;
 }
 
@@ -1583,6 +1585,13 @@ export function judgeFlow(steps) {
     }
   }
   return { ok: failures.length === 0, failures, steps: judged };
+}
+
+// FE-10: the flow's load step as a run that replaceableRun can judge: its values, and its runtime error beside the
+// problems its page already has. A flow without that step's result has no load to judge, which is a problem too.
+export function flowLoadRun(lhr, pageProblems = []) {
+  const own = lhr ? (lhr.runtimeError ? [`runtime error ${lhr.runtimeError.code}`] : []) : ["no result"];
+  return { problems: [...own, ...pageProblems], own, run: lighthouseRunValues(lhr, ["performance"]) };
 }
 
 // The scripted keyboard walk (plan C2, C12): per route, state and viewport, the Tab order with each stop's role, name,

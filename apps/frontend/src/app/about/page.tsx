@@ -102,14 +102,16 @@ export const metadata: Metadata = buildPageMetadata({
   path: "/about",
 });
 
+const NOT_AVAILABLE = "Not available";
+
 export default async function AboutPage() {
   const course = await shownRead(fetchCourseOverview(), PAGE_HOLD_MS).catch(() => null);
   // V1-R2-02: no hard-coded asset list. When the API sends no asset, the card counts nothing and says that source
   // documents and videos are withheld (it never counts withheld documents or the excluded V06). When the course cannot be
   // read, no number is known, so the cards show none.
   const sourceAssets = course?.source_assets ?? [];
-  const moduleCount = course?.modules.length ?? 11;
-  const lessonCount = course?.modules.reduce((count, module) => count + module.lesson_slugs.length, 0) ?? 12;
+  const moduleCount = course?.modules.length ?? NOT_AVAILABLE;
+  const lessonCount = course?.modules.reduce((count, module) => count + module.lesson_slugs.length, 0) ?? NOT_AVAILABLE;
   // Only source documents are the corpus; AI-generated companion videos are counted apart (V1-R1-02).
   const mediaCounts = countCourseMedia(sourceAssets);
   const structuredData = [
@@ -178,8 +180,8 @@ export default async function AboutPage() {
           </article>
           <article className="metric-card">
             <span className="eyebrow">Corpus</span>
-            <strong className="about-metric-value">{mediaCounts.documents}</strong>
-            <p>{corpusCardNote(mediaCounts)}</p>
+            <strong className="about-metric-value">{course ? mediaCounts.documents : NOT_AVAILABLE}</strong>
+            <p>{course ? corpusCardNote(mediaCounts) : "The number of published source documents could not be loaded."}</p>
           </article>
         </div>
       </section>

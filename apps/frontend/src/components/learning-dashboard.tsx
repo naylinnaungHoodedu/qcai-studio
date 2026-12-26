@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 
+import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
+import { LocalTime } from "@/components/local-time";
+import { ReadWaiting } from "@/components/read-waiting";
 import {
   createLearningCheckIn,
   fetchAdaptivePath,
@@ -12,11 +15,13 @@ import {
   requestRealtimeFeedback,
   updateLearnerProfile,
 } from "@/lib/api";
+import { hasNewerEntries, keepNewerEntries } from "@/lib/newer-entries";
 import { firstShownAt, PageRead } from "@/lib/page-read";
 import {
   AdaptivePath,
   CourseOverview,
   CourseProgress,
+  LearnerProfile,
   LearningDashboard,
   ModuleProgress,
   RealtimeFeedback,
@@ -62,9 +67,14 @@ type LearningDashboardProps = {
   pageRead: PageRead;
 };
 
-function toErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
+const EMPTY_CHECK_IN = {
+  motivation_level: 3,
+  focus_level: 3,
+  energy_level: 3,
+  session_minutes: 30,
+  today_goal: "",
+  blocker: "",
+};
 
 function moduleProgressMap(progress: CourseProgress): Map<string, ModuleProgress> {
   return new Map(progress.modules.map((item) => [item.module_slug, item]));
@@ -80,17 +90,12 @@ export function LearningDashboardView({
 }: LearningDashboardProps) {
   const queryClient = useQueryClient();
   const [profileForm, setProfileForm] = useState(initialDashboard.profile);
-  const [checkIn, setCheckIn] = useState({
-    motivation_level: 3,
-    focus_level: 3,
-    energy_level: 3,
-    session_minutes: 30,
-    today_goal: "",
-    blocker: "",
-  });
+  const [checkIn, setCheckIn] = useState(EMPTY_CHECK_IN);
   const [coachPrompt, setCoachPrompt] = useState("");
   const [coachResult, setCoachResult] = useState<RealtimeFeedback | null>(null);
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [progressHeading, rememberProgressFocus] = useKeptFocus<HTMLHeadingElement>();
+  const [pathHeading, rememberPathFocus] = useKeptFocus<HTMLHeadingElement>();
+  const [gapHeading, rememberGapFocus] = useKeptFocus<HTMLHeadingElement>();
 
   // The page's own read has its own entries (lib/page-read.ts).
   const dashboardQuery = useQuery({
@@ -113,16 +118,19 @@ export function LearningDashboardView({
   });
 
   const saveProfileMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (form: LearnerProfile) =>
       updateLearnerProfile({
-        target_role: profileForm.target_role,
-        weekly_goal_hours: profileForm.weekly_goal_hours,
-        preferred_pace: profileForm.preferred_pace,
-        focus_area: profileForm.focus_area ?? null,
-        self_ratings: profileForm.self_ratings,
+        target_role: form.target_role,
+        weekly_goal_hours: form.weekly_goal_hours,
+        preferred_pace: form.preferred_pace,
+        focus_area: form.focus_area ?? null,
+        self_ratings: form.self_ratings,
       }),
-    onSuccess: (nextProfile) => {
-      setProfileForm(nextProfile);
+    onSuccess: (saved, sent) => {
+      setProfileForm((current) => ({
+        ...keepNewerEntries(current, sent, saved),
+        self_ratings: keepNewerEntries(current.self_ratings, sent.self_ratings, saved.self_ratings),
+      }));
       void queryClient.invalidateQueries({ queryKey: ["learning-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["adaptive-path"] });
       void queryClient.invalidateQueries({ queryKey: ["skill-gap"] });
@@ -130,35 +138,24 @@ export function LearningDashboardView({
   });
 
   const checkInMutation = useMutation({
-    mutationFn: () => createLearningCheckIn(checkIn),
-    onSuccess: () => {
-      setCheckIn({
-        motivation_level: 3,
-        focus_level: 3,
-        energy_level: 3,
-        session_minutes: 30,
-        today_goal: "",
-        blocker: "",
-      });
+    mutationFn: (form: typeof EMPTY_CHECK_IN) => createLearningCheckIn(form),
+    onSuccess: (_, sent) => {
+      setCheckIn((current) => keepNewerEntries(current, sent, EMPTY_CHECK_IN));
       void queryClient.invalidateQueries({ queryKey: ["learning-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["adaptive-path"] });
     },
   });
 
   const coachMutation = useMutation({
-    mutationFn: () =>
-      requestRealtimeFeedback({
-        context_type: "study_blocker",
-        content: coachPrompt.trim(),
-      }),
+    mutationFn: (content: string) => requestRealtimeFeedback({ context_type: "study_blocker", content }),
     onSuccess: (result) => {
-      setFeedbackError(null);
       setCoachResult(result);
     },
-    onError: (error) => {
-      setFeedbackError(toErrorMessage(error, "Could not get feedback right now."));
-    },
   });
+
+  const saveProfile = useSingleRun(saveProfileMutation.mutate);
+  const saveCheckIn = useSingleRun(checkInMutation.mutate);
+  const askCoach = useSingleRun(coachMutation.mutate);
 
   const dashboard = dashboardQuery.data;
   const adaptivePath = pathQuery.data;
@@ -169,12 +166,12 @@ export function LearningDashboardView({
 
   function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveProfileMutation.mutate();
+    saveProfile(profileForm);
   }
 
   function handleCheckInSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    checkInMutation.mutate();
+    saveCheckIn(checkIn);
   }
 
   function handleCoachSubmit(event: FormEvent<HTMLFormElement>) {
@@ -182,7 +179,7 @@ export function LearningDashboardView({
     if (!coachPrompt.trim()) {
       return;
     }
-    coachMutation.mutate();
+    askCoach(coachPrompt.trim());
   }
 
   return (
@@ -190,7 +187,9 @@ export function LearningDashboardView({
       <section className="section-block analytics-hero">
         <div className="section-heading">
           <p className="eyebrow">Learning Intelligence</p>
-          <h1>Your learning dashboard</h1>
+          <h1 ref={progressHeading} tabIndex={-1}>
+            Your learning dashboard
+          </h1>
           <p>
             Fixed rules work out your progress, motivation, focus, pacing, skill gaps, and study feedback from your
             lessons, games, projects, check-ins, and profile settings. Motivation, focus, and consistency are shown on a
@@ -230,6 +229,12 @@ export function LearningDashboardView({
             <p>{dashboard.metrics.weekly_goal_hours} planned hours this week.</p>
           </article>
         </div>
+        <ReadFailure
+          query={dashboardQuery}
+          remember={rememberProgressFocus}
+          text="Your progress could not be refreshed. The last known numbers are shown."
+        />
+        <ReadWaiting query={dashboardQuery} what="your progress" />
       </section>
 
       {needsSelfRatingBaseline ? (
@@ -299,15 +304,15 @@ export function LearningDashboardView({
                 <h3>Study heat map</h3>
               </div>
             </div>
-            <div className="heatmap-grid" role="list">
-              {dashboard.heatmap.map((point) => (
-                <div
-                  className={`heatmap-cell intensity-${point.intensity}`}
-                  key={point.date}
-                  role="listitem"
-                  title={`${point.date}: ${point.events} learning events${point.goal_minutes ? `, ${point.goal_minutes} focus minutes` : ""}`}
-                />
-              ))}
+            <div aria-label="Learning events for each day" className="heatmap-grid" role="list">
+              {dashboard.heatmap.map((point) => {
+                const day = `${point.date}: ${point.events} learning ${point.events === 1 ? "event" : "events"}${point.goal_minutes ? `, ${point.goal_minutes} focus minutes` : ""}`;
+                return (
+                  <div className={`heatmap-cell intensity-${point.intensity}`} key={point.date} role="listitem" title={day}>
+                    <span className="sr-only">{day}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -319,7 +324,16 @@ export function LearningDashboardView({
               <h2>Track energy, focus, and blockers</h2>
             </div>
           </div>
-          <form className="stack" onSubmit={handleCheckInSubmit}>
+          <form
+            className="stack"
+            onChange={() => {
+              if (checkInMutation.isSuccess) {
+                checkInMutation.reset();
+              }
+            }}
+            onKeyDown={ignoreHeldKey}
+            onSubmit={handleCheckInSubmit}
+          >
             <div className="analytics-form-grid">
               <label>
                 Motivation
@@ -384,21 +398,33 @@ export function LearningDashboardView({
               value={checkIn.blocker}
               onChange={(event) => setCheckIn((current) => ({ ...current, blocker: event.target.value }))}
             />
-            <button className="primary-button" disabled={checkInMutation.isPending} type="submit">
+            <button className="primary-button" aria-disabled={checkInMutation.isPending} type="submit">
               {checkInMutation.isPending ? "Saving..." : "Save check-in"}
             </button>
-            {checkInMutation.isError ? (
-              <p className="muted">{toErrorMessage(checkInMutation.error, "Could not save the check-in.")}</p>
-            ) : null}
+            <LiveStatus>
+              {checkInMutation.isSuccess
+                ? hasNewerEntries(checkIn, EMPTY_CHECK_IN)
+                  ? "Your check-in was saved as you sent it. The entries that you changed since then are not saved yet."
+                  : "Check-in saved."
+                : checkInMutation.isError
+                  ? actionError(
+                      checkInMutation.error,
+                      "Your check-in may not be saved. Your entries are still here, so you can try again.",
+                    )
+                  : null}
+            </LiveStatus>
           </form>
           <div className="stack">
+            {dashboardQuery.isError || dashboardQuery.isPaused ? (
+              <p className="muted">This list could not be refreshed. Your newest check-in may be missing.</p>
+            ) : null}
             {dashboard.pulses.map((pulse) => (
               <article className="note-card" key={pulse.id}>
                 <strong>
                   Focus {pulse.focus_level}/5, motivation {pulse.motivation_level}/5, energy {pulse.energy_level}/5
                 </strong>
                 <p className="muted">
-                  {pulse.session_minutes} min session | {new Date(pulse.created_at).toLocaleString()}
+                  {pulse.session_minutes} min session | <LocalTime value={pulse.created_at} />
                 </p>
                 {pulse.today_goal ? <p>{pulse.today_goal}</p> : null}
                 {pulse.blocker ? <p className="muted">Blocker: {pulse.blocker}</p> : null}
@@ -413,12 +439,20 @@ export function LearningDashboardView({
           <div className="panel-header">
             <div>
               <p className="eyebrow">Adaptive learning path</p>
-              <h2>Your next steps</h2>
+              <h2 ref={pathHeading} tabIndex={-1}>
+                Your next steps
+              </h2>
             </div>
             <span className="status-pill in_progress">{adaptivePath.pace_mode}</span>
           </div>
           <p className="muted">{adaptivePath.adaptation_summary}</p>
           <div className="stack">
+            <ReadFailure
+              query={pathQuery}
+              remember={rememberPathFocus}
+              text="Your next steps could not be refreshed. The last ones are shown."
+            />
+            <ReadWaiting query={pathQuery} what="your next steps" />
             {adaptivePath.steps.map((step) => (
               <article className="path-step-card" key={step.step_number}>
                 <div className="panel-header">
@@ -450,7 +484,16 @@ export function LearningDashboardView({
             </div>
           </div>
           <p className="muted">Fixed rules write this feedback. No AI model reads your text here.</p>
-          <form className="stack" onSubmit={handleCoachSubmit}>
+          <form
+            className="stack"
+            onChange={() => {
+              if (coachMutation.isSuccess) {
+                coachMutation.reset();
+              }
+            }}
+            onKeyDown={ignoreHeldKey}
+            onSubmit={handleCoachSubmit}
+          >
             <textarea
               aria-label="Describe your study question"
               className="note-input"
@@ -459,11 +502,19 @@ export function LearningDashboardView({
               value={coachPrompt}
               onChange={(event) => setCoachPrompt(event.target.value)}
             />
-            <button className="secondary-button" disabled={coachMutation.isPending} type="submit">
+            <button className="secondary-button" aria-disabled={coachMutation.isPending} type="submit">
               {coachMutation.isPending ? "Checking..." : "Get feedback"}
             </button>
           </form>
-          {feedbackError ? <p className="muted">{feedbackError}</p> : null}
+          <LiveStatus>
+            {coachMutation.isSuccess
+              ? coachPrompt.trim() === coachMutation.variables
+                ? "Your feedback is ready below."
+                : "The feedback on the text that you sent is ready below. It is not about your newer text."
+              : coachMutation.isError
+                ? actionError(coachMutation.error, "Feedback could not be loaded. You can try again.")
+                : null}
+          </LiveStatus>
           <article className="insight-card">
             <span className="eyebrow">{liveCoach.signal}</span>
             {/* The API's confidence_label follows the text's length or the skill gap. Nothing measures a confidence, so
@@ -498,12 +549,20 @@ export function LearningDashboardView({
           <div className="panel-header">
             <div>
               <p className="eyebrow">Skill gap analysis</p>
-              <h2>Role-fit readiness</h2>
+              <h2 ref={gapHeading} tabIndex={-1}>
+                Role-fit readiness
+              </h2>
             </div>
             <span className="score-pill">{gapReport.readiness_percent}% ready</span>
           </div>
           <p className="muted">{gapReport.role_summary}</p>
           <div className="stack">
+            <ReadFailure
+              query={gapQuery}
+              remember={rememberGapFocus}
+              text="This report could not be refreshed. The last one is shown."
+            />
+            <ReadWaiting query={gapQuery} what="this report" />
             {gapReport.gaps.map((gap) => (
               <article className="skill-gap-card" key={gap.skill_id}>
                 <div className="panel-header">
@@ -538,7 +597,16 @@ export function LearningDashboardView({
               <h2>Update role targets and pacing</h2>
             </div>
           </div>
-          <form className="stack" onSubmit={handleProfileSubmit}>
+          <form
+            className="stack"
+            onChange={() => {
+              if (saveProfileMutation.isSuccess) {
+                saveProfileMutation.reset();
+              }
+            }}
+            onKeyDown={ignoreHeldKey}
+            onSubmit={handleProfileSubmit}
+          >
             <label>
               Target role
               <select
@@ -600,12 +668,21 @@ export function LearningDashboardView({
                 </label>
               ))}
             </div>
-            <button className="primary-button" disabled={saveProfileMutation.isPending} type="submit">
+            <button className="primary-button" aria-disabled={saveProfileMutation.isPending} type="submit">
               {saveProfileMutation.isPending ? "Saving..." : "Save profile"}
             </button>
-            {saveProfileMutation.isError ? (
-              <p className="muted">{toErrorMessage(saveProfileMutation.error, "Could not save the learner profile.")}</p>
-            ) : null}
+            <LiveStatus>
+              {saveProfileMutation.isSuccess
+                ? hasNewerEntries(profileForm, saveProfileMutation.data)
+                  ? "Your profile was saved as you sent it. The entries that you changed since then are not saved yet."
+                  : "Profile saved."
+                : saveProfileMutation.isError
+                  ? actionError(
+                      saveProfileMutation.error,
+                      "Your profile may not be saved. Your entries are still here, so you can try again.",
+                    )
+                  : null}
+            </LiveStatus>
           </form>
           <div className="stack">
             {gapReport.recommendations.map((recommendation) => (
@@ -676,7 +753,7 @@ export function LearningDashboardView({
               <article className="note-card" key={note.id}>
                 <p>{note.body}</p>
                 <span className="muted">
-                  {note.lesson_slug} | {new Date(note.created_at).toLocaleString()}
+                  {note.lesson_slug} | <LocalTime value={note.created_at} />
                 </span>
               </article>
             ))}
@@ -684,7 +761,7 @@ export function LearningDashboardView({
               <article className="citation-card" key={attempt.id}>
                 <strong>{attempt.lesson_slug}</strong>
                 <p className="muted">
-                  Score {attempt.score} | {new Date(attempt.created_at).toLocaleString()}
+                  Score {attempt.score} | <LocalTime value={attempt.created_at} />
                 </p>
               </article>
             ))}

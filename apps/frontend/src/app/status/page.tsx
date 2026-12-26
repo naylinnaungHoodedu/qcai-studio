@@ -18,6 +18,7 @@ import {
   SUPPORT_RESPONSE_TARGETS,
 } from "@/lib/operations-governance";
 import { FEATURE_AVAILABILITY, RECENT_UPDATES } from "@/lib/public-status";
+import { utcText } from "@/lib/utc-time";
 import { budgetView, fetchPublicWebVitalsBudget, fieldBuild } from "@/lib/web-vitals-budget";
 
 // Phase 11 slice 11-C (plan C6; PD-109): the build this page was built from, inlined by `next build`; the field budget
@@ -92,11 +93,13 @@ export default async function StatusPage() {
           </article>
           <article className="metric-card">
             <span className="eyebrow">Vitals samples, all builds</span>
-            <strong className="about-metric-value">{vitals?.total_samples ?? 0}</strong>
+            <strong className="about-metric-value">{vitals?.total_samples ?? "Unavailable"}</strong>
             <p>
-              {vitals?.last_sample_at
-                ? `Latest browser sample of any build recorded at ${new Date(vitals.last_sample_at).toLocaleString()}.`
-                : "Browser telemetry endpoint is live; no recent samples were available during this render."}
+              {vitals === null
+                ? "The browser samples could not be read during this render."
+                : vitals.last_sample_at
+                  ? `Latest browser sample of any build recorded at ${utcText(vitals.last_sample_at)}.`
+                  : "No browser samples are recorded."}
             </p>
           </article>
           <article className="metric-card">

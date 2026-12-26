@@ -160,6 +160,7 @@ function reports(): Record<string, Record<string, unknown>> {
       // L81-1: each run's benchmark index, from its navigation; the timespans run unthrottled.
       timespansThrottled: false,
       benchmark: PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmarkIndex: 1600 + run }))),
+      replaced: [{ preset: "mobile", run: 2, problem: "runtime error NO_NAVSTART", values: { cls: null, lcp: null, tbt: null } }],
     },
     "vitals-check.json": { ...header("vitals-check", "scripted"), route: "/lessons/[slug]", documents: [{}, {}] },
     "layout-check.json": { ...header("layout-check", "scripted"), route: "/lessons/[slug]", theme: "dark", cells: Array.from({ length: 24 }, () => ({})) },
@@ -356,6 +357,11 @@ test("the record keeps the lab host's benchmark indexes and each run's index, mu
   assert.equal(desktop.lcp_in_first_paint, 5);
   assert.equal(record.flow.timespans_throttled, false);
   assert.deepEqual(record.flow.benchmark_indexes, PRESETS.flatMap((preset) => [1, 2, 3].map((run) => ({ preset, run, benchmark_index: 1600 + run }))));
+  // FE-10: the flow's replaced run is in the record too; reports from before it have none.
+  assert.deepEqual(record.flow.replaced_runs, [{ preset: "mobile", run: 2, problem: "runtime error NO_NAVSTART" }]);
+  const before = reports();
+  delete before["lighthouse-flow.json"].replaced;
+  assert.deepEqual(buildRecord(bytesOf(before), { commit: COMMIT, checkout: CHECKOUT, run: RUN }).record.flow?.replaced_runs, []);
   const problems = (change: (values: Record<string, Record<string, unknown>>) => void) => {
     const values = reports();
     change(values);
