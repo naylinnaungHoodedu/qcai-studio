@@ -3733,7 +3733,7 @@
       "test_epsilon_greedy_and_linucb_route_by_their_rules": "ee869995f68ff4d3b1e420d439904292dc70d4ad9380823adea4bb3153468953",
       "test_e4_commissions_each_model_from_its_own_outcomes_on_held_out_items_and_cheapest_eligible_routes_to_an_eligible_model": "de98aea6cc4f11fef42a79c95dd757e924b3efeb6f3de98c1c6d0d6ddbec4aaa",
       "test_h4a_is_undefined_when_the_streams_population_cannot_carry_the_shift_and_otherwise_reports_its_rate": "726074fb40a09d041f8233e08e49c80217b9fd22d4a52dd4ded22530ff3bb2cb",
-      "test_the_e4_record_carries_the_h4a_difference_interval_and_the_mr_2_and_mr_3_figures_labelled": "a65b75af8ff229b7efcdc8e6098e9521a8a5d013435be54e9ae0a81917a176d0",
+      "test_the_e4_record_carries_the_h4a_difference_interval_and_the_mr_2_and_mr_3_figures_labelled": "12a42b2bf12510d0ea3afe79d3669e2157aa7bfa0fc74d8fe6568cabdba9ede5",
       "test_a_design_run_logs_its_design_inputs_and_its_outcome_to_the_access_log": "c9f4e724d92f567b5de649efb220c20e10957a8cda6425399d93cb2b6f841da4",
       "HOSTILE": "a115adebfbccc38e2742bc5f3f486abd2175f36916a48727661368f8bf9781ae",
       "_MARK": "d4fc7a16d4ea5d58ae38deaec494719c9a69ee3b3e59dcfb0a5d13643b16034f",
@@ -4037,7 +4037,7 @@
       "PHASE10_MODULES": "624141f842c8ffe5de4fd7054d8defc10f76c7a81c3bd669d4dcaac08bfda6e1",
       "test_phase10_docs_the_test_strategy_maps_every_test_module_the_phase_added": "ef56596fcbe2d01faa819203895668aac7b0cd5bcc2db7664a4e62f7c4dd3f4d",
       "test_phase10_docs_phase_8_s_test_baseline_holds_the_current_declarations_of_every_phase_10_module": "a2fa69c5b85e326db3a7db1ba8a74b82ab7c228977b522ec692286b8af10bef8",
-      "test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_package": "34c29d1e6ae4c6b85e650659c33a757a7cc67b1552665da168fd8a1ff56bba38",
+      "test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_package": "c03d694a355b8db9a6d1ab092e6afd6885721f1969bc0d7f5e9e231daa02ab74",
       "test_phase10_docs_the_scope_names_every_spec_the_branch_edits_and_every_pd_range_is_the_spec_s": "53d853122f45e56f4ac1fc9b414405211a5219993598d1799988c1d01e0c47b8",
       "test_phase10_docs_the_spec_ends_in_one_review_history_table": "d8bd2c2325de44587ef5a28ade53af14548fe0ff5e0aeb789d2cff603ff6716e",
       "test_phase10_docs_every_current_state_location_names_the_same_round_figures_and_runbook": "30be206d5421f674589e2833cc425ba6ebe2f5fcceb532f17c6d618c904ccefb",
@@ -6726,7 +6726,7 @@
       "teaching assistant layout keeps the panel bounded and the transcript scrollable": "cc78b04855ec2403adf14d1e3eaebd5e6a9ff6095721d698aea0021e5da2e80c"
     },
     "apps/frontend/tests/accessibility-audits.integration.test.ts": {
-      "module setup": "dbf9189b4b905e4962ca65f4497e260b5c42aba77075ff7d67afdf7728faea3d",
+      "module setup": "6f1c9d83f404999467dc2bce109c72430ab8b673158a9b32070cde49b27358eb",
       "a green run's six reports make a dated record named YYYY-MM-DD_<sha7>_ci.json with no problem": "f4111d45b877fb8b94526301977ae3a1c1fd38b6881a35f3270e5008b7ebeb59",
       "a malformed, undated or partial record fails": "9e0035749ff8863aebb26a7ffbeeaaa53130ceefa79e1028ea45451c1165d64d",
       "the builder records each problem of a red or partial run": "7ab3ec10ef7b6ed149314ed8fd9f39a9029360753d72a6bbc0bb94bb502a199c",
@@ -6741,7 +6741,7 @@
       "a human keyboard record counts only with its date, commit, role and every row; the template never counts": "b0c7ee78e22a0f1f479dea85119e31ca87daf77c63894f59c99cfa9623de895b",
       "the repository holds no filled human record, and the page says there is none for this version": "914ab19c691ddee13d0d245038c76c7c1012a4c59075ab105d151f6ceaed2ae3",
       "only a valid, tracked human record can stand behind a not-applicable disposition": "c455128efd8d0be777fa96f9ebd5cc527f1f86264840246f001e3fe2570d2cd2",
-      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "90aeb3fba8fd88cc6d1f8da2086bb6dc8a4004924e98a23cc54a02f3181a3e34",
+      "the record keeps the lab host's benchmark indexes and each run's index, multiplier and LCP detail, and a lab report without its calibration fails (L81-1, L81-2)": "8974fc39cccbee88b22fe4efee8c8531e200d63efe48380f193109ecb71bf686",
       "the record keeps each open critical item's selectors and node count (L81-3)": "c8d25f0d68d39ec8604dcfd8f527d46a5597900c141447fd37d6457f46c503ad",
       "what /status and /accessibility show, and every governance and privacy string, never says a Phase 11 AC is done nor uses the conformance words (L81-6)": "0c56ef840a5fde4396f4cf700d75f90ecd4e40f27570fac0f9d7d20d53996f60"
     },
@@ -7816,7 +7816,7 @@
       "the builder's hero cards and its studio use one read and one entry per query": "309227795a0c512ea1f279bdf0e8278ca33e065a70008eaa3c08aef88783f790",
       "a read counts as new from when this browser first shows it, by the browser's own clock": "96e0071085f3b4e5cf24065ae9da1e3c67aea94be25ed0555ba9375ab2a18a65",
       "each mutation reads again what it changed, in the entries of the visit that is open": "2abadd6dbfea625fbc1c0dad2920a32c4f62ae8d9f6105183aebe7906044566a",
-      "while the builder's scenarios load, the page says only that they load": "f4df41a72d320830b2fc17fe378b85cfae4a142f8c5943a7f9333f3046004584",
+      "while the builder's scenarios load, the page says only that they load": "68e36dfdf07e99714bf1030bee6e34df68e14f3e0841ca1049faff8bf19e4580",
       "every query that starts from a page's read has the read's id in its key and the time of its first showing": "4bb5a822037ad78ae75ec8f8ec89f453e236c2e87a0014c4fdc4f4e2c1b3f17f",
       "a tab that stays open keeps the times of its last reads only, and an older read counts as old": "2931f3f8f4497553971825346294fd64cdd720e0c727a98c5ef27cabe77c58f7"
     },
@@ -9642,14 +9642,13 @@
       "only documents are stored for the public pages, never the router's requests that Retry sends": "9eb51978dfb6829f75515e307335fa1ee2e88731a12344ca17f79c599332b159"
     },
     "apps/frontend/tests/primary-nav-keyboard.integration.test.ts": {
-      "module setup": "f953778a81b62f49ef3b14554b9c9f83f969440599b52b0f3e95b9e7d410764e",
+      "module setup": "b4cb377aa7356bed7669cf07b7e30b4e2611d68241efadf1afda6df97f6dedf3",
       "Escape in the open phone menu closes it and moves focus to the Menu button": "ce0bf4e2aef9eb7b86b71a2079a7ec1bb57b1fbd5cb432a561376f7e740d3694",
       "Escape in a page field closes the phone menu but leaves focus in the field": "b37befe821265eb8fc30c5491f4a7da00fd6aee2213d7e1f80c37d8193c9f537",
       "Escape in an open desktop group closes it and moves focus to its heading": "eadf30656fb51ee6c2c77f9ab3afa5cdd6a63617f9f7e77d29bdb29d84a3e933",
       "a menu opened on a narrow window does not lose focus after the window is made wide": "a079605ce82631bb1ee2ef13215fc6e7e116023ce7810017de571949585e4364",
       "Escape outside an open desktop group leaves the group and focus alone": "22ddf372749d68817da10c8cdf95ec716b9de9bfeeb5c783b5ef1d609ebd5823",
-      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c",
-      "a control outside that is pressed with the keyboard closes the phone menu, and the focus stays where it went": "31d346c7077881f9f89c90926728e5175b14bf8babf79937bd16da339c8f0dca"
+      "an Escape inside the tutor chat stays with the chat, and one Escape never closes both": "dc736350ab4b2001dc795a494e7e9193dea8ce81a5f50657a59ea9695e76766c"
     },
     "apps/frontend/tests/project-live-feedback.integration.test.ts": {
       "module setup": "47bdb8e6ceb1040c72f9821c6f8c11f9b016121c453fd8e92ebe14fa1d464a23",
@@ -9859,58 +9858,6 @@
       "a retried answer is shown and read out when its stored conversation does not hold it yet": "0e507ad999af745762a56a682577129ff1ada0a0caa5d3c242f2e8e12ce78bb6",
       "a retried answer keeps its question when only an earlier turn has the same question or the same answer": "f78e6156e0c2ba70246542c068e8bf5ce86fbf02e94ea7ff90f577a74ba2f8a3"
     },
-    "apps/frontend/tests/builder-fault-states.integration.test.ts": {
-      "module setup": "9eee75caf6db2d40bcbad62302f2c2ccb8215779d5f2f07e1563972a0395176c",
-      "while the first reads run, and once they have an answer, no read note says anything": "43743cfd6f044c2fc2663529b26b5ea31ea6a34b45cc6c76bb0f42e0656eb32a",
-      "a confirmed empty answer is still shown as one": "c9404970d59c3e97b7db37f192c68d63316d492cd25b3d90f3bbab2f2ee30d3b",
-      "a failed read is no empty list and no zero: the page says what could not be loaded, and unknown values are unknown": "1fe1b3cee17b8f4686f1330a78861710bf472c5334a85fa566974112794f66e0",
-      "one failed read hides nothing of the others": "a5305cbb299aed2196da2082b4169e360bdabfc00325b4d4cd9660ea88ffc448",
-      "what was read before stays on the page when a later read fails, with a note": "f90b30ff4bfc3e43260cdd1b7f389bb6430e740af3f1a25fc792781587935ce1",
-      "an empty list that could not be read again is unknown, because something may have been added since": "e50944ac05766d87cf65a477bd23b6dc8c73719778abe37ad8f1a86b3020ac89",
-      "a first read that waits for the network is not an empty list either": "fecfe73a5625288d62078f67a67745745c57e192b5b2e1d039441ad70649c5cc",
-      "Try again reads the list again, once per wait, and stays until there is an answer": "9464651bfaed6bc53765b772208112d24883d56f3348e4a9eee64acc5fe8fb68",
-      "a second try that succeeds moves the focus from its button, which leaves, to the heading of the part": "d80bc6362d664c85051a8b7ed49bdb183c2f27f08075022ff6871f723d2b371f",
-      "a key held down on a button sends nothing again, and a new press does": "1be8b86f8919fe2bd581c9f5549fa264fe0f59635235126ac87a0b1e8a067ef6",
-      "a button that sends something is not disabled while it waits, so it keeps the focus, and sends once": "7d9ab113319cb325a81190fb07b62c909317cb6ce03d494d962d57e0689a22d5"
-    },
-    "apps/frontend/tests/flow-load-error.integration.test.ts": {
-      "module setup": "8cb6aa3cf1528d0a9331503339990b45667872780d167b48fa45920bcf1f47b6",
-      "a flow whose loads are fine passes, with three runs per preset and nothing replaced": "13cd0e7514883f6c6a1be05a1017e507a5d403607719993d364c577c352cce9f",
-      "a runtime error of the load step alone is replaced by one more run, before any step is timed, and recorded": "433c7c25127dccf56df67393983dc037b34f595893ad8cb422afc8dbfde4f651",
-      "each preset has one replacement for its three runs; a second runtime error is a named failure": "c04c3556e9ba8b48a0bcf40aa4b34fce969a9db405b56ed29b48fed635e8357d",
-      "a load with a runtime error and a measurement is never replaced": "7fd9d66a8706f7559bd378652b14eb37fe030d0a12620dde7983e8192fc89812",
-      "a runtime error beside a page that did not render is never replaced, and both are named": "0522316b8280e56a5a361de776e46fac0e24d7f6a642ad0f102939bede911950",
-      "a flow without a result of its load step is a problem that no further run replaces": "3a9cb3e162d68baa5ec2492a244e69797fa65d54c95288cb7052432174fe692d"
-    },
-    "apps/frontend/tests/learner-page-states.integration.test.ts": {
-      "module setup": "8e346c678d243949c9343bec8c9edb5aa1959ba2764f9281330f6a7e6e675806",
-      "only the repeats of a held Enter key are refused, and never a line break": "38efd2c146aa81eb3772727e8782392133d3db6d6b6cc52caa6a00d2f069e29d",
-      "each day of the study heat map has its text, and no day is a tab stop": "4f1ef1441e228273c8e3363ca63d1f77c7994cce94a0ecbdea6b5373593ce217",
-      "study feedback says that it is ready or not, and a failure keeps the shown feedback": "0de96ef0d1a3f51ce785e8263977792acdeea1e43855d53e3427e38df469a964",
-      "the dashboard keeps its numbers when a new read fails, says so, and offers Try again": "dc7ffeb4f44818bc34ecaa3f5a27d6227b93d461f4de3be1e4aefb482c19f620",
-      "the project studio has separate texts for empty lists and for failed reads, and keeps what it has": "d0d1c417e4cff949fb8c1f4eb10ac4b29e3c97727f76070028a13144a81be0b3",
-      "the project studio keeps its lists when a new read fails, with a note": "db1a9f4f6d58d4835814eca1e2166b1cdb72ff7140e5f8c5d18d376660ec269c",
-      "a project submission says its outcome, sends once, and keeps the entries and the focus on a failure": "375f0407b95613f40660d0bc44a995be5ef0ca2200e331cde52d7fbfbdecde3c",
-      "a retraction says its outcome in its own card, and the focus stays in the card when the button goes": "c8273edb053ec1070e26b9e2b782abf8bb0fc9b0e19d5de7fbb7b0e934107178",
-      "a peer review says its outcome, and the focus moves to the queue's heading when the card goes": "26ed47845259f4b73288effcc9052cfc032e31d00d7858a391baeb79e856873e",
-      "the notes tell loading, empty and failed apart, and a failed Try again keeps the focus": "1f1d44c1868e2bb85c63b530a186b3d79845e3baad10410a0fff1631e4fc84fc",
-      "a note says that it is saved or not, is sent once, and older notes stay when the new read fails": "cede28f8ffa4301c9126de09197bd0e429e02089eedf70e0c31257073cda0776",
-      "an outage of the session check never reads as signed out, and a real answer stays as it was": "7e6f7400eae017aee02e0b2f5ee2c66965ca360920bc73c6ffcf9c16e33ad6cc",
-      "Try again checks the session again, keeps the focus after a failure, and leaves it on the panel after an answer": "2d017cb591d1e57b2ca58e427f14b9e09116c913803ed3f615353f5aef8f27c5",
-      "every account action says its outcome in one live region, is sent once, and keeps the focus on a failure": "03458bf2af6359329c2097faa2c9fd6276a8f8976daf4f4ea9f2b93c9bc9c948",
-      "an account action is not sent again while its new answer is still on its way to the screen": "ac116bca913a58b183cf66fa25a2d213ac45501a45e96eea1eec2bd00559ec9d"
-    },
-    "apps/frontend/tests/search-states.integration.test.ts": {
-      "module setup": "1ece644a97374f7b78dbf0de04fbfd3b6e6044c52c2c421f30f8e2005b26c4d2",
-      "before the first search the page says how to start, and announces nothing": "567c94920154614b1101f7ffb497fd68543eed081d944f131011b16c6574b291",
-      "while a search runs the page says so, and starts no second one": "b462fd472ae6df3f4ecca800103af8f867e980a681714bb91a4415cfb1df5694",
-      "a search that finds nothing names its own query, as text and cut to a readable length": "73f12b88ceb37eae05411d2bd694fc7bf96dfcd21b9855f4987d57a485be830b",
-      "a failed search is announced, is not an empty result, and can be tried again": "a0b7adbabcc9e92d5dafa7c16bca816c2bc15220befd116c062a8d7749af2a16",
-      "a search that is too long says so in plain words, and offers no second try that cannot succeed": "7b8c4444b0500c4eddb5feb43f4099254e8456879f1e7d5fa88edc0125472fcc",
-      "a key held down on a button sends nothing again, and a new press does": "72269b919ef6b9d5defc7c5c051357ba249fa6f4593fbc64248dd787c22b38a2",
-      "a failed search keeps the results on the page and says which search they are from": "6775e0ab63cceeab5db3b95d7cc668c20cd932d5b3f622717c5ac179c14b6621",
-      "a finished second try moves the focus from the leaving button to the results, and only then": "d147bf5eddbcdde6fca76d6855a72d5f5c724314f51f6e1ea2f1c488a504e786"
-    },
     "test_phase3_docs.py": {
       "API_ROOT": "a4a6de07ba633293a4c89909cdd7b3b1b57e4a6637aaa09274810406b9770598",
       "REPO_ROOT": "2bb838405fcf25894fbcd3586329e76c7df7efced3b96c1ffecc1f81aac8650e",
@@ -10065,46 +10012,6 @@
       "parse_fixture": "854a1fbf55342c0d8de616375b34a0108e84351a4b9742ab3cc3e138ab6df94e",
       "check_historical_pipeline": "214fe97e0f69fc3a20e3ca7e46404cd933d07af2c147c6419c3220d10eaca51f",
       "with_history": "ffa0131d813385e048d23414b664aa88321b2c2d405f8923be6da170da2f4ca6"
-    },
-    "apps/frontend/tests/page-answer.integration.test.ts": {
-      "module setup": "1295298a71f2f549e22211df2fe89468f7005a7c14accb03ccf58ab3cf0697f7",
-      "the syllabus is a 500 when the course cannot be read, though the page itself shows the message": "9629ebcee64aced0e6ffae5d14cf277cf9f173cd86010c8016c0294a1e71e484",
-      "a simulation or a subject that does not exist is a 404 without a read": "b816b7a410be356cc116baf1dbfcdbbe2ae6e9ebdc13aa1406e10b42650d1988",
-      "the status page keeps status 200, and is stored only when all three of its reads succeeded": "44c8df7dd1a403b6274c851b7f88e6c0d5ce9993ce16ad2195d2e978dc31f105",
-      "the about page keeps status 200, and is stored only when the course overview was read": "e7645393f3ea7677b725f198610792ca5118ca154b38e07bcf9477638666ed42",
-      "a lesson whose course overview failed or is late keeps status 200 and is not stored": "7f02ec1869f130d64d5e2dc5fa8c2a3b2d457c289bd99405d2b89fb551dd44b4",
-      "a page whose read is slow sends its loading state after the hold, and that document is not stored": "f12cf6ed4d38b3919229018ba90693b6531f3f6887d80ca9d7c221d17ee7e64a",
-      "the overview and the modules hub are stored only once the course overview is known, and wait for it only briefly": "36191e7b2be39b66e3193aa7acf0cedde71de4b460350edb53ede34aa1d129f7",
-      "an error status that Next.js sets itself, as for a lesson, is kept and never stored": "e87089ecf0590915fe29ff0429adcd619548d137e0469c548feeeaa981326f02",
-      "a request of the router keeps status 200 and is not held": "b4155f5d7531368ed3e496e088b151a78f34fea86fb188c796a7d06be2334b1e",
-      "requests served at the same time do not share their answers": "5104b6c8a0d0edec290a57b3fd6f58b5e2eb85c62c39292c5833ade4744fa898",
-      "the root layout holds the first byte beside the page, and pages without a request answer as before": "aefaba629d8a530fa802cd10b5aa62fcbe4f2914e23c88482085ac05c01cc76d",
-      "the production server installs the answers when it starts": "507b0600870fba2a320ccd95da6e07ff788e2b815de351d606c3010d136cd6a7"
-    },
-    "apps/frontend/tests/failed-page-states.integration.test.ts": {
-      "module setup": "f161d37f1f5702cf6f47ee425f603b54a38be2ca3d0f782b2ce60a065e976fd8",
-      "a sign-out is still shown as a success, and an unknown state says nothing": "90cf2538b042ef516779393af6281358ec15efde5ebe091a648e4765fb3b8c58",
-      "the about page shows the course's own counts, and no number when the course cannot be read": "df3e38f10838a3cc0bfee113c18a47955e8df1337bdd362c0eec5fb68aa95e44"
-    },
-    "apps/frontend/tests/local-times.integration.test.ts": {
-      "module setup": "137c4900720be821e06564997327aef7be824f41566ce69dd7be9a992b2708ee",
-      "no page or component writes a time in a format of its own": "9dee6eb1d08a434d02c5f3459efe051b38d49c12a47ea89ab2df34a613f7fb82",
-      "a time without a zone is read as UTC, on a server and in a browser in any zone": "42f01dd9929fae8cccc646b0189ce859044a3f94df52e3fefadab785f229304f",
-      "a time with an offset is given in UTC, and an unknown one as it came": "9214373e8062aa3bf006dabd165861ab2e0444972f9c3dca18f96162dc25d2ab"
-    },
-    "apps/frontend/tests/newer-text.integration.test.ts": {
-      "module setup": "da15e0955d2a373def2154feabf880b64e6b7a0dab9caa2da2031c4e1a0bca1d",
-      "entries that changed after the sending stay, the others take the saved form": "104cdf13fa1b2fd4607e8fa126633d17a577e496dc77fd7eea231279206172e1",
-      "a note typed while the earlier one is saved stays, and is not called saved": "f1706a4e5959b4b12996a3a21cc53af472d6d15ef3b30ab5ba02c03f41626c98",
-      "a check-in entry changed during the save stays, and is not called saved": "b0db9ea45b08c7e4dd879bec1970450d46f9510133a99b95543f2787be6a4dad",
-      "a profile entry changed during the save stays, and the others take the saved values": "a377e72f4789b02e581a2fa67607537739e0a55a72bfb76451340000f42d09ef",
-      "study feedback says when it is not about the newer text, and the text stays": "04f534c5280f0dd1dc6b333a824926cfb7919994f9aaa82656d04544298af0a6",
-      "text typed while a project is submitted stays, and is not called submitted": "4dc5650491b7eafc46e659460f6ebdd845726aede2dfb976cf56ba48294450ad",
-      "the success of an earlier project names it, and leaves the next project's text and its failed check alone": "cc71e8603ac958b7f0a9b50244aa048daa148e63cb4683adb11590f5e263fff6",
-      "a review changed during its sending keeps the newer text in its card, which cannot be sent again": "e2be540d1519072bf8a1f3e325b741be0635e17b54a47ff758ee11f64955131e",
-      "a card with newer text keeps its place, at the success and after the queue has dropped it": "b04d81ab2390cdb1599650cec0447e9dde19c04de3fff85a5555a2562829c365",
-      "a card with newer text is on the page once, also while the queue still has it": "f1a31ffe44d4cf9585edbd528ce73dc2a448785bdc358ccdbf1fb647d41b5c1d",
-      "a review that did not change goes with its card, and another review's text stays": "3058e13a4f4f3207f66239361a54ede90ef2902ce404f953c0906fbf5e804d4f"
     }
   },
   "removed_on_main": [],

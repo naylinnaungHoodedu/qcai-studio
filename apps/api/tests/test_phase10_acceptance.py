@@ -2579,10 +2579,15 @@ def test_phase10_docs_section_6_names_the_current_alembic_head_and_the_shipped_p
     # The re-pin procedure (DI-146) names every edit a re-pin needs, the sentences naming the pin included, and states
     # which tests follow the constants (spec conflict 17, README).
     readme = " ".join((RECORDS / "README.md").read_text(encoding="utf-8").split("## Re-pinning the pinned package", 1)[1].split())
-    assert "4. rewrites the sentences that name v7: the spec's section 6 configuration-package line, M7 and conflicts 17 and 18, " \
-           "ADR-012 decision 6 and this section." in readme
-    assert "the section 6 test fails until step 4 names the new pin" in readme and "The tests read the two constants, so they follow the change." not in readme
+    assert "3. proves that nothing but the draw changes" in readme
+    # The synthetic recording pins the package in its header, and the pinned configuration record holds the recording's hash.
+    assert "4. rewrites, in this order, the synthetic run record (`run_evaluation.py --write`), the synthetic recording " \
+           "(`run_evaluation.py --record-stub`, with the same spec) and the pinned configuration record" in readme
+    assert "5. rewrites the sentences that name the outgoing pin: the spec's section 0.1 and section 6 package lines, M7, M17 and " \
+           "conflicts 17 and 18, ADR-012 decision 6 and this section." in readme
+    assert "the section 6 test fails until step 5 names the new pin" in readme and "The tests read the two constants, so they follow the change." not in readme
     conflict = " ".join(spec_text().split("\n17. **", 1)[1].split("\n18. **", 1)[0].split())
+    assert "rewrites the synthetic run record, the synthetic recording and the pinned configuration record" in conflict
     assert "rewrites the sentences that name v7: section 6's configuration-package line, M7, this conflict and conflict 18" in conflict
 
 

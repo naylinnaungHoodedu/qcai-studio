@@ -13,10 +13,7 @@ import {
   requestRealtimeFeedback,
   submitPeerReview,
 } from "@/lib/api";
-import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
-import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
-import { hasNewerEntries, keepNewerEntries } from "@/lib/newer-entries";
 import { firstShownAt, PageRead } from "@/lib/page-read";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
 import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
@@ -34,14 +31,8 @@ type ReviewDraft = {
   rubric_scores: Record<string, number>;
 };
 
-function emptySubmission(project: ProjectBrief | undefined) {
-  return {
-    project_slug: project?.slug ?? "",
-    title: project ? `${project.title} submission` : "",
-    solution_summary: "",
-    implementation_notes: "",
-    confidence_level: 3,
-  };
+function toErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
 }
 
 function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
@@ -53,22 +44,19 @@ function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
 
 export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue, pageRead }: ProjectsStudioProps) {
   const queryClient = useQueryClient();
-  // The form, with the project that it is for.
-  const [submission, setSubmission] = useState(() => emptySubmission(initialCatalog[0]));
-  const selectedProjectSlug = submission.project_slug;
-  // True when the learner chose another project while a submission was running: its text has then left the form.
-  const [sentTextGone, setSentTextGone] = useState(false);
+  const [selectedProjectSlug, setSelectedProjectSlug] = useState(initialCatalog[0]?.slug ?? "");
+  const [submission, setSubmission] = useState({
+    title: initialCatalog[0] ? `${initialCatalog[0].title} submission` : "",
+    solution_summary: "",
+    implementation_notes: "",
+    confidence_level: 3,
+  });
   const [liveFeedback, setLiveFeedback] = useState<RealtimeFeedback | null>(null);
   const [liveFeedbackFailed, setLiveFeedbackFailed] = useState(false);
   // Counts the drafts, so that an answer can tell whether its own draft is still the newest.
   const draftNumber = useRef(0);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
-  // Reviews that were sent while the learner still changed them. A submission takes one review from each learner, so the
-  // queue drops the card; it stays here for the newer text, with the ids of the cards that were before it.
-  const [reviewsWithNewerText, setReviewsWithNewerText] = useState<Array<{ item: ReviewQueueItem; before: number[] }>>([]);
-  const [catalogHeading, rememberCatalogFocus] = useKeptFocus<HTMLHeadingElement>();
-  const [submissionsHeading, rememberSubmissionsFocus] = useKeptFocus<HTMLHeadingElement>();
-  const [queueHeading, rememberQueueFocus] = useKeptFocus<HTMLHeadingElement>();
 
   // The page's own read has its own entries (lib/page-read.ts).
   const catalogQuery = useQuery({
@@ -90,15 +78,6 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
-  // A card that only the learner's newer text keeps stays behind the nearest card that was before it, so that the field in
-  // which the learner is typing does not move.
-  const shownReviews = [...(queueQuery.data ?? [])];
-  for (const { item, before } of reviewsWithNewerText) {
-    if (!shownReviews.some((shown) => shown.submission_id === item.submission_id)) {
-      shownReviews.splice(shownReviews.findLastIndex((shown) => before.includes(shown.submission_id)) + 1, 0, item);
-    }
-  }
-
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];
   const selectedSlug = selectedProject?.slug;
   const selectedTitle = selectedProject?.title;
@@ -114,36 +93,45 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const { mutate: requestLiveFeedback } = liveFeedbackMutation;
 
   const submitMutation = useMutation({
-    mutationFn: ({ form, project }: { form: typeof submission; project: ProjectBrief }) =>
-      createProjectSubmission({ ...form, project_slug: project.slug }),
-    onMutate: () => setSentTextGone(false),
-    onSuccess: (_, { form, project }) => {
-      if (submission.project_slug === form.project_slug) {
-        setLiveFeedbackFailed(false);
-      }
-      // A form that is now for another project stays as it is.
-      setSubmission((current) =>
-        current.project_slug === form.project_slug ? keepNewerEntries(current, form, emptySubmission(project)) : current,
-      );
+    mutationFn: () =>
+      createProjectSubmission({
+        project_slug: selectedProjectSlug,
+        title: submission.title,
+        solution_summary: submission.solution_summary,
+        implementation_notes: submission.implementation_notes,
+        confidence_level: submission.confidence_level,
+      }),
+    onSuccess: () => {
+      setSubmissionError(null);
+      setLiveFeedbackFailed(false);
+      setSubmission({
+        title: selectedProject ? `${selectedProject.title} submission` : "",
+        solution_summary: "",
+        implementation_notes: "",
+        confidence_level: 3,
+      });
       void queryClient.invalidateQueries({ queryKey: ["project-catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["project-submissions"] });
       void queryClient.invalidateQueries({ queryKey: ["project-review-queue"] });
     },
+    onError: (error) => {
+      setSubmissionError(toErrorMessage(error, "Could not submit the project."));
+    },
   });
 
   const reviewMutation = useMutation({
-    mutationFn: ({ item, draft }: { item: ReviewQueueItem; draft: ReviewDraft; before: number[] }) =>
+    mutationFn: ({ submissionId, draft }: { submissionId: number; draft: ReviewDraft }) =>
       submitPeerReview({
-        submission_id: item.submission_id,
+        submission_id: submissionId,
         rubric_scores: draft.rubric_scores,
         feedback: draft.feedback,
       }),
-    onSuccess: (_, { item, draft, before }) => {
-      if (hasNewerEntries(reviewDraftFor(item), draft)) {
-        setReviewsWithNewerText((current) => [...current, { item, before }]);
-      } else {
-        dropReviewDraft(item.submission_id);
-      }
+    onSuccess: (_, variables) => {
+      setReviewForms((current) => {
+        const next = { ...current };
+        delete next[variables.submissionId];
+        return next;
+      });
       void queryClient.invalidateQueries({ queryKey: ["project-submissions"] });
       void queryClient.invalidateQueries({ queryKey: ["project-review-queue"] });
       void queryClient.invalidateQueries({ queryKey: ["project-catalog"] });
@@ -158,10 +146,6 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
       void queryClient.invalidateQueries({ queryKey: ["project-catalog"] });
     },
   });
-
-  const submitProject = useSingleRun(submitMutation.mutate);
-  const sendReview = useSingleRun(reviewMutation.mutate);
-  const retract = useSingleRun(retractMutation.mutate);
 
   // One check for each draft of a project, after a pause in typing. Only a changed draft starts another one.
   useEffect(() => {
@@ -199,62 +183,25 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
     // At once: an answer can arrive before React has drawn the other project.
     draftNumber.current += 1;
     startTransition(() => {
-      setSubmission(emptySubmission(project));
+      setSelectedProjectSlug(project.slug);
+      setSubmission({
+        title: `${project.title} submission`,
+        solution_summary: "",
+        implementation_notes: "",
+        confidence_level: 3,
+      });
       clearLiveFeedback();
+      setSubmissionError(null);
     });
-    // A submission that still runs keeps its state: its button must not send it again.
-    if (submitMutation.isPending) {
-      setSentTextGone(true);
-    } else {
-      submitMutation.reset();
-    }
   }
 
   function handleSubmission(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selectedProject) {
-      submitProject({ form: submission, project: selectedProject });
-    }
-  }
-
-  // What the form says after a submission. An earlier project's outcome names that project.
-  function submissionStatus(): string | null {
-    const { error, isError, isSuccess, variables } = submitMutation;
-    if (!variables || !(isError || isSuccess)) {
-      return null;
-    }
-    const earlier = `Your submission for "${variables.project.title}"`;
-    if (isSuccess) {
-      if (sentTextGone) {
-        return `${earlier} was sent.`;
-      }
-      return hasNewerEntries(submission, emptySubmission(variables.project))
-        ? "Your project was submitted as you sent it. The entries that you changed since then are not submitted yet."
-        : "Your project was submitted.";
-    }
-    if (!sentTextGone) {
-      return actionError(error, "Your project may not be submitted. Your text is still here, so you can try again.");
-    }
-    const refusal = actionError(error, "");
-    return refusal
-      ? `${earlier} was refused, and its text is no longer in this form. ${refusal}`
-      : `${earlier} may not have arrived. Its text is no longer in this form.`;
+    submitMutation.mutate();
   }
 
   function reviewDraftFor(item: ReviewQueueItem): ReviewDraft {
     return reviewForms[item.submission_id] ?? buildInitialReviewDraft(item);
-  }
-
-  function dropReviewDraft(submissionId: number) {
-    setReviewForms((current) => {
-      const next = { ...current };
-      delete next[submissionId];
-      return next;
-    });
-  }
-
-  function isReviewWithNewerText(submissionId: number | undefined): boolean {
-    return reviewsWithNewerText.some(({ item }) => item.submission_id === submissionId);
   }
 
   return (
@@ -281,7 +228,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           </article>
           <article className="metric-card">
             <span className="eyebrow">Peer queue</span>
-            <strong>{queueQuery.data?.length ?? "Unknown"}</strong>
+            <strong>{queueQuery.data?.length ?? 0}</strong>
             <p>Review work from other learners and seeded audit fixtures to strengthen evaluation instincts.</p>
           </article>
           <article className="metric-card">
@@ -290,9 +237,6 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             <p>Draft analysis updates as your submission becomes more concrete.</p>
           </article>
         </div>
-        {catalogQuery.isError || queueQuery.isError ? (
-          <p className="muted">Some of these numbers could not be refreshed. The last known ones are shown.</p>
-        ) : null}
         <p className="muted">
           {SEEDED_DEMO_DISCLOSURE} Review the <Link href="/audit-fixtures">audit fixtures</Link> to trace the fictional
           personas behind any labeled seeded records.
@@ -304,25 +248,11 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <div className="panel-header">
             <div>
               <p className="eyebrow">Project catalog</p>
-              <h2 ref={catalogHeading} tabIndex={-1}>
-                Pick a practical challenge
-              </h2>
+              <h2>Pick a practical challenge</h2>
             </div>
           </div>
           <div className="stack">
             {catalogQuery.isLoading ? <ListPlaceholder label="Loading the project catalog..." /> : null}
-            <ReadFailure
-              query={catalogQuery}
-              remember={rememberCatalogFocus}
-              text={
-                catalogQuery.data?.length
-                  ? "The projects could not be refreshed. The last known list is shown."
-                  : "The projects could not be loaded."
-              }
-            />
-            {catalogQuery.data?.length === 0 && !catalogQuery.isError ? (
-              <p className="muted">No projects are available yet.</p>
-            ) : null}
             {(catalogQuery.data ?? []).map((project) => (
               <button
                 className={`builder-scenario-card ${project.slug === selectedProjectSlug ? "is-selected" : ""}`}
@@ -367,16 +297,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   </article>
                 ))}
               </div>
-              <form
-                className="stack"
-                onChange={() => {
-                  if (submitMutation.isSuccess) {
-                    submitMutation.reset();
-                  }
-                }}
-                onKeyDown={ignoreHeldKey}
-                onSubmit={handleSubmission}
-              >
+              <form className="stack" onSubmit={handleSubmission}>
                 <input
                   aria-label="Submission title"
                   value={submission.title}
@@ -417,10 +338,10 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                     }
                   />
                 </label>
-                <button className="primary-button" aria-disabled={submitMutation.isPending} type="submit">
+                <button className="primary-button" disabled={submitMutation.isPending} type="submit">
                   {submitMutation.isPending ? "Submitting..." : "Submit assignment"}
                 </button>
-                <LiveStatus>{submissionStatus()}</LiveStatus>
+                {submissionError ? <p className="muted">{submissionError}</p> : null}
               </form>
             </>
           ) : null}
@@ -475,29 +396,18 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <div className="panel-header">
             <div>
               <p className="eyebrow">My assignments</p>
-              <h2 ref={submissionsHeading} tabIndex={-1}>
-                Submitted evidence
-              </h2>
+              <h2>Submitted evidence</h2>
             </div>
           </div>
           <div className="stack">
             {submissionsQuery.isLoading ? <ListPlaceholder label="Loading your submissions..." /> : null}
-            <ReadFailure
-              query={submissionsQuery}
-              remember={rememberSubmissionsFocus}
-              text={
-                submissionsQuery.data?.length
-                  ? "Your submissions could not be refreshed. The last known list is shown."
-                  : "Your submissions could not be loaded."
-              }
-            />
             {(submissionsQuery.data ?? []).map((item) => (
-              <article className="project-submission-card" key={item.id} tabIndex={-1}>
+              <article className="project-submission-card" key={item.id}>
                 <div className="panel-header">
                   <div>
                     <strong>{item.title}</strong>
                     <p className="muted">
-                      {item.project_title} | <LocalTime value={item.created_at} />
+                      {item.project_title} | {new Date(item.created_at).toLocaleString()}
                     </p>
                   </div>
                   <span className="score-pill">{item.average_peer_score ?? "No score yet"}</span>
@@ -518,30 +428,17 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   <div className="button-row">
                     <button
                       className="secondary-button"
-                      aria-disabled={retractMutation.isPending}
-                      onKeyDown={ignoreHeldKey}
-                      onClick={() => {
-                        rememberSubmissionsFocus();
-                        retract(item.id);
-                      }}
+                      disabled={retractMutation.isPending}
+                      onClick={() => retractMutation.mutate(item.id)}
                       type="button"
                     >
                       {retractMutation.isPending ? "Retracting..." : "Retract submission"}
                     </button>
                   </div>
                 ) : null}
-                <LiveStatus>
-                  {retractMutation.variables !== item.id
-                    ? null
-                    : retractMutation.isSuccess
-                      ? "Submission retracted."
-                      : retractMutation.isError
-                        ? actionError(retractMutation.error, "This submission may not be retracted. You can try again.")
-                        : null}
-                </LiveStatus>
               </article>
             ))}
-            {submissionsQuery.data?.length === 0 && !submissionsQuery.isError ? (
+            {submissionsQuery.data?.length === 0 ? (
               <p className="muted">No project submissions yet. Submit one to create applied evidence for your skill graph.</p>
             ) : null}
           </div>
@@ -551,31 +448,15 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <div className="panel-header">
             <div>
               <p className="eyebrow">Peer review</p>
-              <h2 ref={queueHeading} tabIndex={-1}>
-                Review queue
-              </h2>
+              <h2>Review queue</h2>
             </div>
           </div>
           <div className="stack">
             {queueQuery.isLoading ? <ListPlaceholder label="Loading the review queue..." /> : null}
-            <ReadFailure
-              query={queueQuery}
-              remember={rememberQueueFocus}
-              text={
-                queueQuery.data?.length
-                  ? "The review queue could not be refreshed. The last known list is shown."
-                  : "The review queue could not be loaded."
-              }
-            />
-            <LiveStatus>
-              {reviewMutation.isSuccess && !isReviewWithNewerText(reviewMutation.variables.item.submission_id)
-                ? "Your review was sent."
-                : null}
-            </LiveStatus>
-            {shownReviews.map((item, index) => {
+            {(queueQuery.data ?? []).map((item) => {
               const reviewDraft = reviewDraftFor(item);
               return (
-                <article className="project-submission-card" key={item.submission_id} tabIndex={-1}>
+                <article className="project-submission-card" key={item.submission_id}>
                   <strong>{item.title}</strong>
                   <p className="muted">
                     {item.project_title} | submitted by {formatProjectAuthorLabel(item.author_handle)}
@@ -623,58 +504,24 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                     }
                     placeholder="Give specific technical feedback tied to the rubric."
                   />
-                  {isReviewWithNewerText(item.submission_id) ? (
-                    <>
-                      <p className="muted">
-                        This review was sent without your latest changes. You can review a submission only once. Copy the
-                        text from here if you want to keep it.
-                      </p>
-                      <button
-                        className="secondary-button"
-                        onClick={() => {
-                          rememberQueueFocus();
-                          setReviewsWithNewerText((current) =>
-                            current.filter((kept) => kept.item.submission_id !== item.submission_id),
-                          );
-                          dropReviewDraft(item.submission_id);
-                        }}
-                        type="button"
-                      >
-                        Remove this text
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      className="secondary-button"
-                      aria-disabled={reviewMutation.isPending}
-                      onKeyDown={ignoreHeldKey}
-                      onClick={() => {
-                        rememberQueueFocus();
-                        const before = shownReviews.slice(0, index).map((shown) => shown.submission_id);
-                        sendReview({ item, draft: reviewDraft, before });
-                      }}
-                      type="button"
-                    >
-                      {reviewMutation.isPending ? "Submitting..." : "Submit review"}
-                    </button>
-                  )}
-                  {/* Below the field: a text above the cards would move the field in which the learner is typing. */}
-                  <LiveStatus>
-                    {reviewMutation.variables?.item.submission_id !== item.submission_id
-                      ? null
-                      : reviewMutation.isError
-                        ? actionError(
-                            reviewMutation.error,
-                            "Your review may not be sent. Your text is still here, so you can try again.",
-                          )
-                        : reviewMutation.isSuccess && isReviewWithNewerText(item.submission_id)
-                          ? "Your review was sent. The changes that you made since then were not sent."
-                          : null}
-                  </LiveStatus>
+                  <button
+                    className="secondary-button"
+                    disabled={reviewMutation.isPending}
+                    onClick={() => reviewMutation.mutate({ submissionId: item.submission_id, draft: reviewDraft })}
+                    type="button"
+                  >
+                    {reviewMutation.isPending ? "Submitting..." : "Submit review"}
+                  </button>
                 </article>
               );
             })}
-            {queueQuery.data?.length === 0 && !queueQuery.isError ? (
+            {reviewMutation.isError ? (
+              <p className="muted">{toErrorMessage(reviewMutation.error, "Could not submit the peer review.")}</p>
+            ) : null}
+            {retractMutation.isError ? (
+              <p className="muted">{toErrorMessage(retractMutation.error, "Could not retract the submission.")}</p>
+            ) : null}
+            {queueQuery.data?.length === 0 ? (
               <p className="muted">No peer submissions are waiting for review yet.</p>
             ) : null}
           </div>

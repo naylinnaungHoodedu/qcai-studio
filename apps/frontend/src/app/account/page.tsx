@@ -5,7 +5,6 @@ import { AccountConsole } from "@/components/account-console";
 import { ListPlaceholder } from "@/components/page-state";
 import { isAuth0Configured } from "@/lib/auth";
 import { fetchMe } from "@/lib/api";
-import { ApiError } from "@/lib/api-errors";
 import { buildPageMetadata } from "@/lib/metadata";
 
 
@@ -29,10 +28,10 @@ function describeAuthState(status: string | null): string | null {
     return "The current account session was signed out.";
   }
   if (status === "failed") {
-    return "The external sign-in was not completed. You can try again.";
+    return "The external sign-in flow did not complete cleanly.";
   }
   if (status === "unavailable") {
-    return "External sign-in is not available here. You can use an account with an email and a password.";
+    return "This deployment is using the built-in account system because client-side Auth0 configuration is unavailable here.";
   }
   return null;
 }
@@ -43,20 +42,8 @@ function describeAuthState(status: string | null): string | null {
 async function AccountConsoleData({ searchParams }: AccountPageProps) {
   const { auth } = await searchParams;
   const statusMessage = describeAuthState(auth ?? null);
-  // Only a 401 is an answer that nobody is signed in. After any other failure the state is unknown.
-  const session = await fetchMe().then(
-    (user) => ({ user, checked: true }),
-    (error: unknown) => ({ user: null, checked: error instanceof ApiError && error.status === 401 }),
-  );
-  return (
-    <AccountConsole
-      auth0Configured={isAuth0Configured()}
-      initialUser={session.user}
-      sessionChecked={session.checked}
-      statusFailed={auth === "failed" || auth === "unavailable"}
-      statusMessage={statusMessage}
-    />
-  );
+  const user = await fetchMe().catch(() => null);
+  return <AccountConsole auth0Configured={isAuth0Configured()} initialUser={user} statusMessage={statusMessage} />;
 }
 
 function AccountConsoleFallback() {

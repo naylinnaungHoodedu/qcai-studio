@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CSSProperties, KeyboardEvent, ReactNode, useMemo, useState } from "react";
 
 import {
   fetchBuilderFeed,
@@ -11,8 +11,6 @@ import {
   shareBuilderScenario,
   submitBuilderScenario,
 } from "@/lib/api";
-import { ignoreHeldKey } from "@/components/live-status";
-import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
 import { firstShownAt, PageRead } from "@/lib/page-read";
@@ -35,58 +33,12 @@ function toErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function formatDateLabel(value: string): string {
+  return new Date(value).toLocaleString();
+}
+
 function cx(...tokens: Array<string | false | null | undefined>): string {
   return tokens.filter(Boolean).join(" ");
-}
-
-// The parts of a query that say whether its read failed.
-type BuilderRead = Pick<UseQueryResult<unknown>, "errorUpdateCount" | "isError" | "isFetching" | "isPending" | "refetch">;
-
-// The last read gave no answer: it failed, or it waits for a network. A second try starts as "pending" again; it counts
-// as failed until it has an answer, so the page does not go back to its first state, and the button keeps the focus.
-function readFailed(read: BuilderRead): boolean {
-  return read.isError || (read.isPending && (read.errorUpdateCount > 0 || !read.isFetching));
-}
-
-function TryAgain({ read, what }: { read: BuilderRead; what: string }) {
-  async function tryAgain(event: MouseEvent<HTMLButtonElement>) {
-    const button = event.currentTarget;
-    // A read that is already on its way is waited for, not started twice.
-    const { isSuccess } = await read.refetch({ cancelRefetch: false });
-    // The button leaves with the failure, so the focus moves to the heading above what it brought.
-    if (isSuccess && document.activeElement === button) {
-      button.closest("section")?.querySelector("h2")?.focus({ preventScroll: true });
-    }
-  }
-  return (
-    <div className="button-row">
-      <button className="secondary-button" onClick={tryAgain} onKeyDown={ignoreHeldKey} type="button">
-        Try again<span className="sr-only">{` to load ${what}`}</span>
-      </button>
-    </div>
-  );
-}
-
-// What a learner is told about a failed read. The live region is there in every state and empty while all is well, so a
-// failure is announced and a page that loads is not. `unknown`: nothing is left to show from an earlier read.
-function ReadNote({ read, unknown, what }: { read: BuilderRead; unknown: boolean; what: string }) {
-  const failed = readFailed(read);
-  const subject = what.charAt(0).toUpperCase() + what.slice(1);
-  let status = "";
-  if (failed && read.isFetching) {
-    status = `Loading ${what} again...`;
-  } else if (failed) {
-    status = unknown
-      ? `${subject} could not be loaded.`
-      : `${subject} could not be updated. You see the last ones that were loaded.`;
-  }
-  return (
-    // Without a list, the note keeps the space of the list's own placeholder.
-    <div className={failed ? cx("stack", unknown && "list-placeholder") : "sr-only"} style={{ alignContent: "start", marginBottom: unknown ? 0 : 12 }}>
-      <p className="muted" role="status">{status}</p>
-      {failed ? <TryAgain read={read} what={what} /> : null}
-    </div>
-  );
 }
 
 export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, pageRead }: BuilderStudioProps) {
@@ -121,12 +73,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
     initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
-  const scenariosFailed = readFailed(scenariosQuery);
-  const profileFailed = readFailed(profileQuery);
-  const feedFailed = readFailed(feedQuery);
   const scenarios = useMemo(() => scenariosQuery.data ?? [], [scenariosQuery.data]);
-  // An empty list that could not be read again counts as unknown too: something may have been added since.
-  const scenariosUnknown = scenariosFailed && !scenarios.length;
   const scenarioMap = useMemo(() => new Map(scenarios.map((item) => [item.slug, item])), [scenarios]);
   const activeScenarioSlug =
     selectedScenarioSlug && scenarioMap.has(selectedScenarioSlug)
@@ -135,20 +82,14 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
   const selectedScenario = scenarioMap.get(activeScenarioSlug) ?? scenarios[0];
   // Until the scenarios are known, the workbench says that it loads, as the page's own fallback does.
   const workbenchTitle =
-    selectedScenario?.title ??
-    (scenariosUnknown
-      ? "Scenarios not loaded"
-      : scenariosQuery.isLoading
-        ? "Loading the workbench..."
-        : "No scenario available");
+    selectedScenario?.title ?? (scenariosQuery.isLoading ? "Loading the workbench..." : "No scenario available");
   const selectedNode =
     selectedNodeId && selectedScenario
       ? selectedScenario.nodes.find((node) => node.id === selectedNodeId) ?? null
       : null;
   const canvasLayout = getBuilderCanvasLayout(selectedScenario?.slots ?? []);
   const canvasStyle = {
-    // Without scenarios the canvas holds only a note, which has to fit a narrow screen.
-    width: scenariosUnknown ? undefined : `${canvasLayout.width}px`,
+    width: `${canvasLayout.width}px`,
     height: `${canvasLayout.height}px`,
     ["--builder-slot-width" as string]: `${canvasLayout.slotWidth}px`,
     ["--builder-slot-height" as string]: `${canvasLayout.slotHeight}px`,
@@ -267,16 +208,15 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
     });
   }
 
-  // The two buttons that send are not disabled while they wait, because a disabled button loses the focus.
   function checkCircuit() {
-    if (!selectedScenario || submitMutation.isPending) {
+    if (!selectedScenario) {
       return;
     }
     submitMutation.mutate({ slug: selectedScenario.slug, map: placements });
   }
 
   function shareMap() {
-    if (!selectedScenario || !shareCaption.trim() || shareMutation.isPending) {
+    if (!selectedScenario || !shareCaption.trim()) {
       return;
     }
     shareMutation.mutate({ slug: selectedScenario.slug, caption: shareCaption.trim(), map: placements });
@@ -290,14 +230,11 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
           <div className="panel-header">
             <div>
               <p className="eyebrow">Scenario ladder</p>
-              <h2 tabIndex={-1}>Unlocked circuits</h2>
+              <h2>Unlocked circuits</h2>
             </div>
           </div>
-          <ReadNote read={scenariosQuery} unknown={scenariosUnknown} what="the scenarios" />
           <div className="builder-scenario-list">
-            {scenariosUnknown ? null : (
-              <>{scenariosQuery.isLoading ? <ListPlaceholder label="Loading scenarios..." /> : null}</>
-            )}
+            {scenariosQuery.isLoading ? <ListPlaceholder label="Loading scenarios..." /> : null}
             {scenarios.map((scenario) => (
               <button
                 className={cx(
@@ -326,13 +263,11 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
           <div className="panel-header">
             <div>
               <p className="eyebrow">Workbench</p>
-              <h2 tabIndex={-1}>{workbenchTitle}</h2>
+              <h2>{workbenchTitle}</h2>
             </div>
             <div className="button-row">
-              <span className="status-pill in_progress">{selectedScenario?.domain ?? (scenariosUnknown ? "Unknown" : "...")}</span>
-              <span className="score-pill">
-                {scenariosUnknown ? "Bonus points: unknown" : `${selectedScenario?.points_reward ?? "–"} bonus points`}
-              </span>
+              <span className="status-pill in_progress">{selectedScenario?.domain ?? "..."}</span>
+              <span className="score-pill">{selectedScenario?.points_reward ?? 0} bonus points</span>
             </div>
           </div>
           <div className="builder-workbench-toolbar">
@@ -342,9 +277,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
             </p>
             <div className="builder-workbench-pills">
               <span className="prompt-pill">
-                {scenariosUnknown
-                  ? "Steps: unknown"
-                  : `${selectedScenario ? Object.keys(placements).length : "–"} / ${selectedScenario?.slots.length ?? "–"} placed`}
+                {Object.keys(placements).length} / {selectedScenario?.slots.length ?? 0} placed
               </span>
               <span className={cx("prompt-pill", selectedNode && "is-armed")}>
                 {selectedNode ? `Selected: ${selectedNode.label}` : "Select a concept to arm placement"}
@@ -473,12 +406,6 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
                         );
                       })}
                     </>
-                  ) : scenariosUnknown ? (
-                    <article className="empty-state-card">
-                      <strong>The scenarios are not loaded</strong>
-                      <p className="muted">The circuit appears here once the scenarios are loaded.</p>
-                      <TryAgain read={scenariosQuery} what="the scenarios" />
-                    </article>
                   ) : scenariosQuery.isLoading ? null : (
                     <article className="empty-state-card">
                       <strong>No scenario available yet</strong>
@@ -539,13 +466,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
               </div>
 
               <div className="button-row">
-                <button
-                  aria-disabled={submitMutation.isPending}
-                  className="primary-button"
-                  onClick={checkCircuit}
-                  onKeyDown={ignoreHeldKey}
-                  type="button"
-                >
+                <button className="primary-button" disabled={submitMutation.isPending} onClick={checkCircuit} type="button">
                   {submitMutation.isPending ? "Scoring..." : "Check circuit"}
                 </button>
                 <button className="secondary-button" onClick={resetBoard} type="button">
@@ -582,11 +503,9 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
                 />
                 <div className="button-row">
                   <button
-                    aria-disabled={shareMutation.isPending}
                     className="secondary-button"
-                    disabled={!(lastResult?.completed || selectedScenario?.completed)}
+                    disabled={shareMutation.isPending || !(lastResult?.completed || selectedScenario?.completed)}
                     onClick={shareMap}
-                    onKeyDown={ignoreHeldKey}
                     type="button"
                   >
                     {shareMutation.isPending ? "Sharing..." : "Publish to feed"}
@@ -605,22 +524,17 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
           <div className="panel-header">
             <div>
               <p className="eyebrow">Badge rack</p>
-              <h2 tabIndex={-1}>Retention loop</h2>
+              <h2>Retention loop</h2>
             </div>
           </div>
-          <ReadNote read={profileQuery} unknown={profileFailed && !profileQuery.data} what="your points and badges" />
           <div className="builder-badge-row">
-            {profileFailed ? null : (
-              <>{profileQuery.isLoading ? <ListPlaceholder label="Loading badges..." /> : null}</>
-            )}
+            {profileQuery.isLoading ? <ListPlaceholder label="Loading badges..." /> : null}
             {(profileQuery.data?.badges ?? []).map((badge) => (
               <span className="status-pill completed" key={badge}>
                 {badge}
               </span>
             ))}
-            {!profileQuery.isLoading && !profileQuery.data?.badges.length ? (
-              profileFailed ? null : <p className="muted">Complete and share maps to unlock badges.</p>
-            ) : null}
+            {!profileQuery.isLoading && !profileQuery.data?.badges.length ? <p className="muted">Complete and share maps to unlock badges.</p> : null}
           </div>
         </section>
 
@@ -628,7 +542,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
           <div className="panel-header">
             <div>
               <p className="eyebrow">Social feed</p>
-              <h2 tabIndex={-1}>Published learning maps</h2>
+              <h2>Published learning maps</h2>
             </div>
           </div>
           <p className="muted">
@@ -636,38 +550,33 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
             fictional personas used for seeded examples.
           </p>
           <div className="stack">
-            <ReadNote read={feedQuery} unknown={feedFailed && !feedQuery.data?.length} what="the shared maps" />
-            {feedFailed ? null : (
-              <>{feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}</>
-            )}
+            {feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}
             {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
               <article className="citation-card" key={item.id}>
                 <strong>{item.scenario_title}</strong>
                 <p className="muted">
-                  {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | <LocalTime value={item.created_at} />
+                  {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | {formatDateLabel(item.created_at)}
                 </p>
                 {isSeededAuditFixtureUserId(item.public_handle) ? <span className="status-pill">Seeded demo</span> : null}
                 <p>{item.caption}</p>
               </article>
             ))}
             {!feedQuery.isLoading && !feedQuery.data?.length ? (
-              feedFailed ? null : (
-                <article className="empty-state-card">
-                  <strong>No shared maps yet</strong>
-                  <p className="muted">
-                    This deployment has not accumulated community builder activity yet. Solve a circuit and publish the
-                    first shared learning map.
-                  </p>
-                  <div className="button-row">
-                    <button className="primary-button" onClick={checkCircuit} onKeyDown={ignoreHeldKey} type="button">
-                      Check current circuit
-                    </button>
-                    <Link className="secondary-button" href="/account">
-                      Open account options
-                    </Link>
-                  </div>
-                </article>
-              )
+              <article className="empty-state-card">
+                <strong>No shared maps yet</strong>
+                <p className="muted">
+                  This deployment has not accumulated community builder activity yet. Solve a circuit and publish the
+                  first shared learning map.
+                </p>
+                <div className="button-row">
+                  <button className="primary-button" onClick={checkCircuit} type="button">
+                    Check current circuit
+                  </button>
+                  <Link className="secondary-button" href="/account">
+                    Open account options
+                  </Link>
+                </div>
+              </article>
             ) : null}
           </div>
         </section>
@@ -694,31 +603,13 @@ export function BuilderMetrics({ initialScenarios, initialProfile, pageRead }: B
     initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const profile = profileQuery.data;
-  const profileFailed = readFailed(profileQuery);
-  const scenariosFailed = readFailed(scenariosQuery);
-  // Without an answer, a card shows "–" while the read runs and "Unknown" once it has failed. The studio's own notes
-  // announce the failure and hold the button; the cards only say it, in the place of their usual text.
-  const missing = profileFailed ? "Unknown" : undefined;
-  const total = scenariosQuery.data?.length;
-  const solved = profile?.completed_scenarios;
-  const totalUnknown = scenariosFailed && !total;
-  let progressNote: string | undefined;
-  if ((profileFailed && !profile) || totalUnknown) {
-    progressNote = `Solved: ${solved ?? (profileFailed ? "unknown" : "–")}. Scenarios: ${totalUnknown ? "unknown" : total ?? "–"}.`;
-  } else if (profileFailed || scenariosFailed) {
-    progressNote = `Last loaded: ${solved ?? "–"} of ${total ?? "–"} scenarios solved.`;
-  }
-  const kept = profile ? "The last value that was loaded." : null;
   return (
     <BuilderMetricGrid
-      percent={profile?.completion_percent ?? missing}
-      points={profile?.total_points ?? missing}
-      pointsNote={profileFailed ? kept ?? "Your points could not be loaded. Try again under Badge rack." : undefined}
-      progressNote={progressNote}
-      solved={solved}
-      streak={profile?.current_streak ?? missing}
-      streakNote={profileFailed ? kept ?? "Your streak could not be loaded. Try again under Badge rack." : undefined}
-      total={total}
+      percent={profile?.completion_percent ?? 0}
+      points={profile?.total_points ?? 0}
+      solved={profile?.completed_scenarios ?? 0}
+      streak={profile?.current_streak ?? 0}
+      total={scenariosQuery.data?.length || 0}
     />
   );
 }
@@ -729,39 +620,28 @@ type BuilderMetricGridProps = {
   percent?: ReactNode;
   solved?: ReactNode;
   total?: ReactNode;
-  // Each stands in the place of the card's usual text.
-  pointsNote?: string;
-  streakNote?: string;
-  progressNote?: string;
 };
 
 // The hero's three cards. Without values they are the page's placeholder: the same cards, "–" for each figure.
-export function BuilderMetricGrid({
-  points = "–",
-  streak = "–",
-  percent = "–",
-  solved = "–",
-  total = "–",
-  pointsNote = "myCred-style progression without leaving the learning flow.",
-  streakNote = "Consecutive completed circuits before the first miss.",
-  progressNote,
-}: BuilderMetricGridProps) {
+export function BuilderMetricGrid({ points = "–", streak = "–", percent = "–", solved = "–", total = "–" }: BuilderMetricGridProps) {
   return (
     <div className="builder-metric-grid">
       <article className="metric-card">
         <span className="eyebrow">Total points</span>
         <strong>{points}</strong>
-        <p>{pointsNote}</p>
+        <p>myCred-style progression without leaving the learning flow.</p>
       </article>
       <article className="metric-card">
         <span className="eyebrow">Current streak</span>
         <strong>{streak}</strong>
-        <p>{streakNote}</p>
+        <p>Consecutive completed circuits before the first miss.</p>
       </article>
       <article className="metric-card">
         <span className="eyebrow">Course builder progress</span>
-        <strong>{percent === "Unknown" ? percent : <>{percent}%</>}</strong>
-        <p>{progressNote ?? <>{solved} of {total} scenarios fully solved.</>}</p>
+        <strong>{percent}%</strong>
+        <p>
+          {solved} of {total} scenarios fully solved.
+        </p>
       </article>
     </div>
   );

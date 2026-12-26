@@ -9,7 +9,6 @@ import {
   getAcademySubjectBySlug,
 } from "@/lib/academy-simulations";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
-import { answerMissing } from "@/lib/page-answer";
 import { SITE_URL } from "@/lib/site";
 
 type AcademySubjectPageProps = {
@@ -52,7 +51,6 @@ export default async function AcademySubjectPage({
   const subject = getAcademySubjectBySlug(subjectSlug);
 
   if (!subject) {
-    answerMissing();
     notFound();
   }
 

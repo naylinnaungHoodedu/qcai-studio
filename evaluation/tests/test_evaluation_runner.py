@@ -944,8 +944,8 @@ def _fails_g(request) -> bool:
 def _e4_spec(tmp_path, monkeypatch, **changes):
     _gate_passed(monkeypatch)
     items_path, catalog_path, items = synthetic.write_fixture_set(tmp_path, synthetic.SMALL, splits=True)
-    # The shift is one the streams' population can carry: under the stub, model-b fails some but not every first pass in
-    # this topic among the items left after the commissioning hold-out (`experiments.shift_injection`).
+    # Whether the streams' population can carry this shift depends on the stub's draw, and so on the package digest in the
+    # request keys (`experiments.shift_injection`). A test that needs an injected shift uses SHIFT_G and scripted answers.
     topic = "invented topic c"
     assert any(item["topic"] == topic for item in items)
     design = {"models": E4_MODELS, "pilot_commercial": "model-b", "streams": 4, "stream_length": 40, "commissioning_items": 4,
@@ -1927,8 +1927,14 @@ def test_h4a_is_undefined_when_the_streams_population_cannot_carry_the_shift_and
 
 
 def test_the_e4_record_carries_the_h4a_difference_interval_and_the_mr_2_and_mr_3_figures_labelled(tmp_path, monkeypatch):
-    spec, _items = _e4_spec(tmp_path, monkeypatch)
-    record = runner.execute_run(runner.plan_run(spec), StubResponder(), tmp_path / "e4")
+    spec, _items = _e4_spec(tmp_path, monkeypatch, shift=SHIFT_G)
+
+    def rule(request):
+        if request.gold == "abstain":
+            return "abstained", []
+        return "answered", ["fabricated" if _fails_g(request) else "supported"]
+
+    record = runner.execute_run(runner.plan_run(spec), _scripted(rule), tmp_path / "e4")
     h4a = record["registered_tests"]["hypotheses"]["H4a"]
     interval = h4a["difference_interval_95"]
     assert interval == h4a["interval_95"] and interval["level"] == "0.95"

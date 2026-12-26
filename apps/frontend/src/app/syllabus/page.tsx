@@ -9,7 +9,6 @@ import { assetKindLabel } from "@/lib/course-media";
 import { COURSE_REFERENCES } from "@/lib/course-references";
 import { mediaDisclosure } from "@/lib/media-disclosure";
 import { buildPageMetadata } from "@/lib/metadata";
-import { pageOf } from "@/lib/page-answer";
 import { splitSyllabusAssets } from "@/lib/syllabus";
 import { SITE_URL } from "@/lib/site";
 
@@ -21,7 +20,7 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 export default async function SyllabusPage() {
-  const course = await pageOf(fetchCourseOverview()).catch(() => null);
+  const course = await fetchCourseOverview().catch(() => null);
   if (!course) {
     return (
       <PageErrorState

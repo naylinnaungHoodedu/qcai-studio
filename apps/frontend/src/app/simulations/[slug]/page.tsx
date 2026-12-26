@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { SimulationStudio } from "@/components/simulation-studio";
 import { StructuredData } from "@/components/structured-data";
 import { buildBreadcrumbStructuredData, buildPageMetadata } from "@/lib/metadata";
-import { answerMissing } from "@/lib/page-answer";
 import {
   getSimulationBySlug,
   SIMULATION_MODULE_ENTRIES,
@@ -48,7 +47,6 @@ export default async function SimulationPage({ params }: SimulationPageProps) {
   const simulation = getSimulationBySlug(slug);
 
   if (!simulation) {
-    answerMissing();
     notFound();
   }
 
