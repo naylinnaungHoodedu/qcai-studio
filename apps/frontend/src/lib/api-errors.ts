@@ -1,5 +1,11 @@
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly requiresNewTutorSubmission = false) { super(message); }
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly requiresNewTutorSubmission = false,
+    // The formatter can also get the same words from an error field or a list of validation issues.
+    readonly messageIsDetail = false,
+  ) { super(message); }
 }
 
 type ValidationIssue = {

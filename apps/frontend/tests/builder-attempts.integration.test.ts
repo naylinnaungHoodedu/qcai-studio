@@ -23,6 +23,8 @@ class FakeNode {
   nodeValue: string | null = null;
   ownerDocument: { activeElement: FakeNode | null } | null = null;
   constructor(readonly nodeType: number, readonly nodeName: string) {}
+  get parentElement(): FakeNode | null { return this.parentNode; }
+  querySelector(name: string): FakeNode | null { return this.all().find((node) => node.nodeName === name.toUpperCase()) ?? null; }
   get tagName() { return this.nodeName; }
   get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): FakeNode | null { return this.childNodes.at(-1) ?? null; }
@@ -162,9 +164,28 @@ async function open(t: TestContext, ...start: BuilderScenario[]) {
     });
     await settle();
   };
+  // A key on the focused button, as a browser gives it: to all that contain it, and then Enter presses the button.
+  const key = async (name: string, repeat = false) => {
+    const button = document.activeElement as FakeNode;
+    let refused = false;
+    await act(async () => {
+      for (let node: FakeNode | null = button; node && node !== container; node = node.parentNode) {
+        const handle = propsOf(node).onKeyDown as ((event: object) => void) | undefined;
+        handle?.({ key: name, repeat, target: button, currentTarget: node, preventDefault: () => (refused = true) });
+      }
+      if (name === "Enter" && !refused) propsOf(button).onClick({ currentTarget: button, stopPropagation() {} });
+    });
+    await settle();
+  };
+  // A click in a browser that gives a clicked button no focus.
+  const click = (what: RegExp) => act(async () => {
+    const button = find("BUTTON", what);
+    propsOf(button).onClick({ currentTarget: button, stopPropagation() {} });
+  });
   const caption = () => find("TEXTAREA", /^Caption/);
   return {
-    api, sent, press, seek,
+    api, sent, press, seek, key, click,
+    writeCaption: () => caption().focus(),
     choose: (name: string) => press(new RegExp(`^RoutingCircuit ${name}`)),
     async build() {
       for (const [node, step] of [["Encode", "Step 1"], ["Measure", "Step 2"]]) {
@@ -373,4 +394,69 @@ test("a check that fails says so for the board it was sent for", async (t) => {
   await page.sent[0].answer(Response.json({ detail: "Refused." }, { status: 400 }));
   assert.equal(page.said(), "Circuit A: Refused.");
   assert.ok(page.seek("BUTTON", /^Check circuit$/));
+});
+
+test("placing or replacing a concept keeps keyboard focus on that step, even when another step is filled", async (t) => {
+  const page = await open(t, A);
+  await page.press(/^Encode/);
+  await page.press(/^Place here: Encode in Step 2$/);
+  assert.equal(page.focus(), "Encode: remove from Step 2");
+  await page.press(/^Measure/);
+  await page.press(/^Place here: Measure in Step 2$/);
+  assert.equal(page.focus(), "Measure: remove from Step 2");
+  await page.press(/^Encode/);
+  await page.press(/^Place here: Encode in Step 1$/);
+  assert.equal(page.focus(), "Encode: remove from Step 1");
+  assert.equal(page.board()[1], "2");
+  assert.equal(page.sent.length, 0);
+});
+
+test("removing a concept keeps keyboard focus on its step, and a held Enter key neither removes nor places one again", async (t) => {
+  const page = await open(t, A);
+  for (const name of ["Delete", "Backspace", "Enter"]) {
+    await page.press(/^Encode/);
+    await page.press(/^Place here: Encode in Step 2$/);
+    await page.key("Enter", true);
+    assert.equal(page.focus(), "Encode: remove from Step 2", "the key that has placed it is still down");
+    // Another chosen concept: the key that removes must not place it.
+    await page.press(/^Measure/);
+    page.seek("BUTTON", /^Encode: remove/)?.focus();
+    await page.key(name);
+    assert.equal(page.board()[1], "0");
+    assert.equal(page.focus(), "Place here: Measure in Step 2");
+    await page.key("Enter", true);
+    assert.equal(page.board()[1], "0");
+    await page.press(/^Measure/);
+  }
+});
+
+test("a click that places or removes a concept leaves the focus where the learner writes", async (t) => {
+  const page = await open(t, A);
+  await page.press(/^Encode/);
+  page.writeCaption();
+  const field = page.focus();
+  await page.click(/^Place here: Encode in Step 2$/);
+  assert.equal(page.board()[1], "1");
+  assert.equal(page.focus(), field);
+  await page.click(/^Encode: remove/);
+  assert.equal(page.board()[1], "0");
+  assert.equal(page.focus(), field);
+});
+
+test("checking a circuit hides a server or transport error but keeps an API refusal readable", async (t) => {
+  const page = await open(t, A);
+  await page.build();
+  for (const reply of [
+    Response.json({ detail: "synthetic internal error" }, { status: 502 }),
+    new Response("Unreadable JSON"),
+  ]) {
+    await page.press(/^Check circuit$/);
+    await page.sent.at(-1)!.answer(reply);
+    assert.equal(page.said(), "Circuit A: Could not score the builder run.");
+    assert.doesNotMatch(page.text(), /synthetic internal error|Unreadable JSON/);
+    assert.equal(page.focus(), "Check circuit");
+  }
+  await page.press(/^Check circuit$/);
+  await page.sent.at(-1)!.answer(Response.json({ detail: "Complete this step first." }, { status: 400 }));
+  assert.equal(page.said(), "Circuit A: Complete this step first.");
 });

@@ -5,15 +5,13 @@ import { FormEvent, useId, useState } from "react";
 
 import { QACitationList, QASourceList } from "@/components/citation-lists";
 import { ConflictDisclosure, EvidencePanel } from "@/components/evidence-panel";
+import { actionError, ignoreHeldKey } from "@/components/live-status";
 import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
+import { ReadWaiting } from "@/components/read-waiting";
 import { askQuestion, fetchQAHistory, postAnalyticsEvent } from "@/lib/api";
 import { storedSources } from "@/lib/stored-sources";
 import { QAHistoryItem, QAResponse } from "@/lib/types";
-
-function toErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
 
 export function QAPanel({
   lessonSlug,
@@ -37,7 +35,7 @@ export function QAPanel({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!question.trim()) {
+    if (!question.trim() || isLoading) {
       return;
     }
     setIsLoading(true);
@@ -53,7 +51,7 @@ export function QAPanel({
         retrieval_mode: answer.retrieval_mode,
       }).catch(() => null);
     } catch (nextError) {
-      setError(toErrorMessage(nextError, "Could not retrieve an answer right now."));
+      setError(actionError(nextError, "Could not retrieve an answer right now."));
     } finally {
       setIsLoading(false);
     }
@@ -96,7 +94,8 @@ export function QAPanel({
           rows={4}
         />
         <div className="button-row">
-          <button className="primary-button" type="submit" disabled={isLoading}>
+          {/* Not disabled while it waits, because a disabled button loses the focus. */}
+          <button aria-disabled={isLoading} className="primary-button" onKeyDown={ignoreHeldKey} type="submit">
             {isLoading ? "Retrieving..." : "Ask a question"}
           </button>
           <button
@@ -131,8 +130,9 @@ export function QAPanel({
             </div>
           </div>
           {historyQuery.isLoading ? <ListPlaceholder label="Loading recent questions..." /> : null}
+          <ReadWaiting query={historyQuery} what="recent questions" />
           {historyQuery.isError ? (
-            <p className="muted">{toErrorMessage(historyQuery.error, "Could not load recent questions.")}</p>
+            <p className="muted">{actionError(historyQuery.error, "Could not load recent questions.")}</p>
           ) : null}
           {/* Plan C9 (F8): the recent questions are a list named by the heading above it; no empty list. */}
           {historyQuery.data?.length ? (
@@ -140,7 +140,7 @@ export function QAPanel({
               {historyQuery.data.map(renderHistoryItem)}
             </ul>
           ) : null}
-          {historyQuery.data?.length === 0 ? (
+          {historyQuery.data?.length === 0 && !historyQuery.isError && historyQuery.fetchStatus === "idle" ? (
             <p className="muted">No saved Q&A yet for this lesson.</p>
           ) : null}
         </div>

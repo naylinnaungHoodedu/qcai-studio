@@ -420,7 +420,7 @@ export function LearningDashboardView({ course, pageRead }: LearningDashboardPro
                 : checkInMutation.isError
                   ? actionError(
                       checkInMutation.error,
-                      "Your check-in may not be saved. Your entries are still here, so you can try again.",
+                      "It is not known if your check-in was saved. You can try again.",
                     )
                   : null}
             </LiveStatus>
@@ -704,7 +704,7 @@ export function LearningDashboardView({ course, pageRead }: LearningDashboardPro
                   : saveProfileMutation.isError
                     ? actionError(
                         saveProfileMutation.error,
-                        "Your profile may not be saved. Your entries are still here, so you can try again.",
+                        "It is not known if your profile was saved. You can try again.",
                       )
                     : null}
               </LiveStatus>

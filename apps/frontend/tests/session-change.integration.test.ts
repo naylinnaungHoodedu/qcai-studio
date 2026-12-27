@@ -2481,3 +2481,58 @@ test("the conversation of an ended account goes neither into the next question n
     }
   }
 });
+
+test("a paused review after a server-only session end withholds the answer and is never replayed as a guest", async (t) => {
+  t.after(() => onlineManager.setOnline(true));
+  onlineManager.setOnline(true);
+  const site = tab(t);
+  const check = heldAnswers();
+  const writes: string[] = [];
+  let expired = false;
+  const page = await open(t, site.page, (request) => {
+    if (request.path === "/auth/me") return expired ? check.answer(request) : json(learner("reviewer"));
+    if (request.method === "POST") {
+      writes.push(request.path);
+      // An older API can take this write. Only the API can prevent it.
+      return json({ id: 7 });
+    }
+    return json(request.path === "/projects/review-queue"
+      ? [{ ...reviewFor("Review target"), rubric: [{ id: "clarity", label: "Clarity", description: "" }] }]
+      : []);
+  }, {}, { cookie: AG, pathname: "/projects", asks: true });
+  await site.go(projects());
+  await until(() => page.text().includes("Review target") && site.client().isFetching() === 0);
+  await act(async () => onlineManager.setOnline(false));
+  await page.type("Peer review feedback", "Explain the comparison group.");
+  await click(page.button("Submit review"));
+  await until(() => page.text().includes("Waiting for a connection to send your review"));
+  const attempt = site.client().getMutationCache().find({ mutationKey: ["peer-review"] });
+  assert.ok(attempt?.state.isPaused);
+  assert.deepEqual(writes, []);
+
+  // No readable cookie changed, so the browser first learns of the expiry after the write.
+  expired = true;
+  assert.equal(page.document.cookie, AG);
+  await act(async () => onlineManager.setOnline(true));
+  await until(() => check.waiting.length > 0);
+  assert.deepEqual(writes, ["/projects/reviews"]);
+  assert.equal(attempt.state.data, undefined);
+  assert.doesNotMatch(page.text(), /Your review was sent/);
+  await act(async () => check.waiting[0].give(json(nobodyElse)));
+  await until(() => page.location.loads === 1);
+  assert.deepEqual([page.location.loads, page.location.clears, page.document.cookie], [1, ["POST a1"], G]);
+  await ended(site, page);
+
+  // The shared timer of a second identity check must not dispatch on a retired page.
+  await act(async () => {
+    for (let step = 0; step < 100 && attempt.state.status === "pending"; step += 1) await pause(20);
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+  });
+  await page.settle();
+  assert.equal(attempt.state.status, "error");
+  assert.equal(attempt.state.data, undefined);
+  assert.doesNotMatch(page.text(), /Review target|Explain the comparison|Your review was sent/);
+  assert.equal(check.waiting.length, 1);
+  assert.deepEqual(writes, ["/projects/reviews"]);
+});

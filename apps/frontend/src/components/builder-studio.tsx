@@ -12,7 +12,7 @@ import {
   shareBuilderScenario,
   submitBuilderScenario,
 } from "@/lib/api";
-import { ignoreHeldKey, useSingleRun } from "@/components/live-status";
+import { actionError as toErrorMessage, ignoreHeldKey, useSingleRun } from "@/components/live-status";
 import { LocalTime } from "@/components/local-time";
 import { ListPlaceholder } from "@/components/page-state";
 import { getBuilderCanvasLayout, placeBuilderNode, removeBuilderNode } from "@/lib/builder";
@@ -32,10 +32,6 @@ type BuilderStudioProps = {
 
 // The empty feed offers the studio's own check.
 const CheckCircuit = createContext<() => void>(() => undefined);
-
-function toErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
 
 function cx(...tokens: Array<string | false | null | undefined>): string {
   return tokens.filter(Boolean).join(" ");
@@ -259,6 +255,14 @@ export function BuilderStudio({ feed, pageRead }: BuilderStudioProps) {
     );
   }
 
+  // The placed concept and "Place here" take each other's place. The focus of the one that leaves goes to the other.
+  function changeStep(step: HTMLElement | null, change: () => void) {
+    flushSync(change);
+    if (document.activeElement === document.body) {
+      step?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }
+
   function resetBoard() {
     setPlacements({});
     setSelectedNodeId(null);
@@ -272,7 +276,7 @@ export function BuilderStudio({ feed, pageRead }: BuilderStudioProps) {
     if (event.key === "Delete" || event.key === "Backspace") {
       if (placements[slotId]) {
         event.preventDefault();
-        removePlacement(slotId);
+        changeStep(event.currentTarget, () => removePlacement(slotId));
       }
     }
   }
@@ -476,9 +480,10 @@ export function BuilderStudio({ feed, pageRead }: BuilderStudioProps) {
                               <button
                                 aria-keyshortcuts="Delete Backspace"
                                 className="builder-node placed"
+                                onKeyDown={ignoreHeldKey}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  removePlacement(slot.id);
+                                  changeStep(event.currentTarget.parentElement, () => removePlacement(slot.id));
                                 }}
                                 style={{ backgroundColor: node.color }}
                                 type="button"
@@ -493,8 +498,9 @@ export function BuilderStudio({ feed, pageRead }: BuilderStudioProps) {
                                 className="secondary-button builder-slot-place"
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  placeSelectedNode(slot.id);
+                                  changeStep(event.currentTarget.parentElement, () => { placeSelectedNode(slot.id); });
                                 }}
+                                onKeyDown={ignoreHeldKey}
                                 type="button"
                               >
                                 Place here

@@ -100,10 +100,17 @@ async function openStudio(t: TestContext) {
   }
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sent: Sent[] = [];
+  let submissions = 0;
+  // A test can hold the answer to a submission back.
+  const saving = { done: Promise.resolve() };
   t.mock.method(globalThis, "fetch", (url: string, options: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user_id: "learner" }));
     if (path.endsWith("/projects/submissions")) {
-      return Promise.resolve(Response.json({}));
+      return saving.done.then(() => Response.json({
+        id: (submissions += 1), project_slug: "", project_title: "", title: "Sent", solution_summary: "", implementation_notes: "", confidence_level: 3,
+        status: "submitted", ai_recommendations: [], review_count: 0, created_at: "2026-12-01T12:00:00Z",
+      }));
     }
     if (path.endsWith("/projects/catalog")) {
       return Promise.resolve(Response.json(CATALOG));
@@ -171,7 +178,7 @@ async function openStudio(t: TestContext) {
   const choose = (title: string) =>
     fire((node) => node.nodeName === "BUTTON" && node.textContent.includes(title), "onClick");
   return {
-    choose, sent, settle, wait,
+    choose, saving, sent, settle, wait,
     type: (text: string, field = "Solution summary") =>
       act(async () => fire((node) => node.attributes["aria-label"] === field, "onChange", { target: { value: text } })),
     submit: () => act(async () => fire((node) => node.nodeName === "FORM", "onSubmit", { preventDefault() {} })),
@@ -334,6 +341,8 @@ test("changed notes or another project take the shown feedback or failure away",
   for (const change of changes) {
     for (const outcome of ["answer", "fail"] as const) {
       await act(async () => choose("Routing brief"));
+      // A form keeps its text, so the notes of the turn before go here.
+      await type("", "Implementation notes");
       await type(DRAFT);
       await wait(700);
       sent.at(-1)?.[outcome]("Shown answer.");
@@ -345,4 +354,24 @@ test("changed notes or another project take the shown feedback or failure away",
     }
   }
   assert.equal(sent.length, 4);
+});
+
+test("coaching goes when a submission takes a part of the checked draft away", async (t) => {
+  const { saving, sent, submit, text, type, wait } = await openStudio(t);
+  let save: () => void = () => undefined;
+  saving.done = new Promise((resolve) => (save = resolve));
+  await type("The first plan.");
+  await type("The notes that go now.", "Implementation notes");
+  await submit();
+  await type("x".repeat(169));
+  await wait(700);
+  assert.equal(sent.length, 1);
+  sent[0].answer("Coaching with the notes.");
+  await wait(100);
+  assert.match(text(), /Coaching with the notes\./);
+  save();
+  await wait(2000);
+  assert.match(text(), /The entries that you changed since then are not submitted yet/);
+  assert.equal(sent.length, 1, "the rest is too short for a check");
+  assert.doesNotMatch(text(), /Coaching with the notes\./);
 });
