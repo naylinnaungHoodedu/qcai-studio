@@ -17,6 +17,7 @@ import BuilderPage from "../src/app/builder/page";
 import DashboardPage from "../src/app/dashboard/page";
 import ProjectsPage from "../src/app/projects/page";
 import { BuilderFeed } from "../src/components/builder-studio";
+import { readList } from "../src/lib/attempts";
 import { firstShownAt, newPageRead, type PageRead } from "../src/lib/page-read";
 import { newDocument, siteModule } from "./new-document";
 
@@ -141,7 +142,11 @@ const READ_AGAIN: Record<string, string[]> = {
   "learning-dashboard.tsx: checkInMutation.onSuccess": byName("learning-dashboard", "adaptive-path"),
   "notes-panel.tsx: mutation.onSuccess": byLesson("notes"),
   "projects-studio.tsx: submitMutation.onSuccess": byName("project-catalog", "project-submissions", "project-review-queue"),
+  // After a lost answer the list shows what has arrived. A read from before that is stopped first.
+  "projects-studio.tsx: submitMutation.onError": [`queryClient.cancelQueries({ queryKey: ["project-submissions"] })`, ...byName("project-submissions")],
+  "projects-studio.tsx: reviewMutation.onError": [`queryClient.cancelQueries({ queryKey: ["project-review-queue"] })`, ...byName("project-review-queue")],
   "projects-studio.tsx: reviewMutation.onSuccess": byName("project-submissions", "project-review-queue", "project-catalog"),
+  "projects-studio.tsx: retractMutation.onError": byName("project-submissions"),
   "projects-studio.tsx: retractMutation.onSuccess": byName("project-submissions", "project-review-queue", "project-catalog"),
   "qa-panel.tsx: submit": byLesson("qa-history"),
 };
@@ -254,7 +259,14 @@ test("a return to the dashboard, the project studio or the builder shows the pag
       for (const [key, [path]] of Object.entries(personal)) {
         const entry = entries(kept, key).filter((item) => item.state.data === undefined);
         assert.equal(entry.length, 1, `${name}: ${key} is one read of this visit, whoever shows it`);
-        kept.setQueryData(entry[0].queryKey, ANSWERS[path](visit));
+        const answer = ANSWERS[path](visit);
+        const projectList = key === "project-submissions" || key === "project-review-queue";
+        if (projectList) {
+          assert.ok(Array.isArray(answer));
+          kept.setQueryData(entry[0].queryKey, await readList(async () => answer));
+        } else {
+          kept.setQueryData(entry[0].queryKey, answer);
+        }
       }
       const later = render(tree, kept);
       for (const [key, [, shown]] of Object.entries(personal)) assert.ok(later.includes(shown(visit)), `${name}: ${key}`);

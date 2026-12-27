@@ -14,9 +14,11 @@ import { LearningDashboardView } from "../src/components/learning-dashboard";
 import { ignoreHeldKey } from "../src/components/live-status";
 import { NotesPanel } from "../src/components/notes-panel";
 import { ProjectsStudio } from "../src/components/projects-studio";
+import { QAPanel } from "../src/components/qa-panel";
+import { QuizPanel } from "../src/components/quiz-panel";
 import { newDocument, siteModule } from "./new-document";
 
-// What the dashboard, the lesson notes and the account page say while they load, save and fail. The
+// What the dashboard, the project studio, the lesson notes and the account page say while they load, save and fail. The
 // real components run with their effects, queries and mutations on the installed React. No browser DOM library is
 // installed, so the few DOM operations that React needs are below. As in Chrome, focus falls back to the body when the
 // focused control is disabled or leaves the page.
@@ -190,7 +192,7 @@ async function open(t: TestContext, page: ReactNode | (() => ReactNode), api: (r
     for (let time = 0; time < times; time += 1) {
       await act(async () => {
         if (time === 0) button.focus({ preventScroll: true });
-        const form = button.closest("form");
+        const form = button.attributes.type === "button" ? null : button.closest("form");
         if ("disabled" in button.attributes) return;
         if (form) propsOf(form).onSubmit({ preventDefault() {} });
         else propsOf(button).onClick({ currentTarget: button });
@@ -313,8 +315,8 @@ test("each day of the study heat map has its text, and no day is a tab stop", ()
 });
 
 for (const [name, path, button, saved, unsure, field] of [
-  ["check-in", "/insights/check-ins", "Save check-in", "Check-in saved.", "Your check-in may not be saved. Your entries are still here, so you can try again.", "Current blocker"],
-  ["profile", "/insights/profile", "Save profile", "Profile saved.", "Your profile may not be saved. Your entries are still here, so you can try again.", ""],
+  ["check-in", "/insights/check-ins", "Save check-in", "Check-in saved.", "It is not known if your check-in was saved. You can try again.", "Current blocker"],
+  ["profile", "/insights/profile", "Save profile", "Profile saved.", "It is not known if your profile was saved. You can try again.", ""],
 ] as const) {
   test(`the ${name} says that it is saved or not, in a live region that is there before, and focus stays on its button`, async (t) => {
     let answer = gate();
@@ -572,21 +574,383 @@ test("the project briefs are there before and without the learner's own lists, e
   });
 });
 
+// ----------------------------------------------------------------------------------------------------- project studio
+
+const ROUTING_BRIEF = {
+  slug: "routing", title: "Routing brief", summary: "", difficulty: "core", estimated_hours: 4, deliverable: "", linked_lessons: [], rubric: [],
+  submitted_count: 7, peer_reviews_received: 3,
+};
+const submission = (id: number, status = "submitted") => ({
+  id, project_slug: "routing", project_title: "Routing brief", title: `Work ${id}`, solution_summary: "", implementation_notes: "", confidence_level: 3,
+  status, ai_feedback_summary: null, ai_recommendations: [], average_peer_score: null, review_count: 0, created_at: "2026-12-01T12:00:00Z",
+});
+const review = (id: number) => ({
+  submission_id: id, project_slug: "routing", project_title: "Routing brief", title: `Review ${id}`, author_handle: "handle-1", solution_summary: "",
+  implementation_notes: "", rubric: [{ id: "clarity", label: "Clarity", description: "" }],
+});
+type Studio = { catalog: Array<typeof ROUTING_BRIEF>; mine: Array<ReturnType<typeof submission>>; queue: Array<ReturnType<typeof review>> };
+const studioPage = ({ catalog }: Studio) =>
+  createElement(ProjectsStudio, { initialCatalog: catalog, pageRead: newRead() });
+const studioReads = (state: Studio) => ({ path }: Request) =>
+  json(path.endsWith("/catalog") ? state.catalog : path.endsWith("/my-submissions") ? state.mine : state.queue);
+
+const STUDIO: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(1)], queue: [review(2)] };
+
+test("the project studio has separate texts for empty lists and for failed reads, and keeps what it has", async (t) => {
+  const emptyStudio = { catalog: [], mine: [], queue: [] };
+  const page = await open(t, studioPage(emptyStudio), down, "/", studioReads(emptyStudio));
+  assert.equal(page.saidAtFirst, "");
+  const empty = [/No projects are available yet\./, /No project submissions yet\./, /No peer submissions are waiting for review yet\./];
+  for (const text of empty) assert.match(page.text(), text);
+  await act(async () => { await page.client.invalidateQueries(); });
+  await page.settle();
+  for (const text of empty) assert.doesNotMatch(page.text(), text, "a failed read is not an empty list");
+  assert.deepEqual(page.said(), ["The projects could not be loaded.", "Your submissions could not be loaded.", "The review queue could not be loaded."]);
+  assert.match(page.text(), /Some of these numbers could not be refreshed\. The last known ones are shown\./);
+});
+
+test("the project studio keeps its lists when a new read fails, with a note", async (t) => {
+  const page = await open(t, studioPage(STUDIO), down, "/", studioReads(STUDIO));
+  await act(async () => { await page.client.invalidateQueries(); });
+  await page.settle();
+  for (const text of [/Routing brief/, /Work 1/, /Review 2/]) assert.match(page.text(), text);
+  assert.deepEqual(page.said(), [
+    "The projects could not be refreshed. The last known list is shown.",
+    "Your submissions could not be refreshed. The last known list is shown.",
+    "The review queue could not be refreshed. The last known list is shown.",
+  ]);
+});
+
+const UNKNOWN_SUBMISSION = 'Your project may not have arrived. Look for it under "Submitted evidence" first, and submit again only if it is not there. Your text is still here.';
+
+test("a project submission says its outcome, sends once, and keeps the entries and the focus on a failure", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [], queue: [] };
+  let answer = gate();
+  const page = await open(t, studioPage(state), (request) => (request.method === "GET" ? studioReads(state)(request) : answer.answer), "/", studioReads(state));
+  const summary = page.find("Solution summary", "TEXTAREA");
+  await page.change(summary, "A short plan.");
+  const submit = page.find("Submit assignment", "BUTTON");
+  const posts = () => page.sent.filter(({ method }) => method === "POST").length;
+  await page.press(submit, 3);
+  assert.equal(posts(), 1);
+  answer.release(down());
+  await page.settle();
+  // Nobody knows if it has arrived, so only the learner's own choice sends it again, after a look at the list.
+  assert.deepEqual(page.said(), [UNKNOWN_SUBMISSION]);
+  assert.ok(page.hasFocus(submit) && isBusy(submit));
+  await page.press(submit);
+  assert.equal(posts(), 1);
+  answer = gate();
+  await page.press(page.find("Submit again", "BUTTON"));
+  assert.ok(page.hasFocus(submit), "the pressed button is gone");
+  assert.equal(page.sent.at(-1)?.body.solution_summary, "A short plan.");
+  answer.release(json(submission(1)));
+  await page.settle();
+  assert.deepEqual(page.said(), ["Your project was submitted."]);
+  await page.change(summary, "Another plan.");
+  assert.deepEqual(page.said(), []);
+
+  answer = gate();
+  await page.press(submit);
+  const other = page.find(/^coreRouting brief/, "BUTTON");
+  await page.press(other);
+  await page.press(submit);
+  assert.equal(page.sent.filter(({ method }) => method === "POST").length, 3, "another choice does not send a running submission again");
+  assert.ok(isBusy(submit));
+  answer.release(down());
+  await page.settle();
+  // The new form was still empty, so the text comes back. Another choice of the project does not make the outcome known.
+  assert.deepEqual(page.said(), [UNKNOWN_SUBMISSION]);
+  assert.equal(page.sent.at(-1)?.method, "GET", "the list is read again");
+  await page.press(other);
+  assert.deepEqual(page.said(), [UNKNOWN_SUBMISSION]);
+  answer = gate();
+  await page.press(page.find("Submit again", "BUTTON"));
+  assert.equal(page.sent.at(-1)?.body.solution_summary, "Another plan.");
+});
+
+test("a retraction says its outcome in its own card, and the focus stays in the card when the button goes", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(1), submission(3)], queue: [] };
+  let answer: () => Answer = down;
+  const page = await open(t, studioPage(state), (request) => (request.method === "GET" ? studioReads(state)(request) : answer()), "/", studioReads(state));
+  const card = page.find(/^Work 3/, "ARTICLE");
+  const retract = card.all().find((node) => node.nodeName === "BUTTON");
+  assert.ok(retract);
+  await page.press(retract);
+  await page.settle();
+  const failed = "It is not known if this submission was retracted. You can try again.";
+  assert.deepEqual(page.said(), [failed]);
+  assert.ok(card.textContent.includes(failed), "the text is in the card of the pressed button");
+  assert.ok(page.hasFocus(retract));
+
+  const slow = gate();
+  answer = () => slow.answer;
+  await page.press(retract, 3);
+  assert.equal(page.sent.filter(({ method }) => method !== "GET").length, 2, "one failed call and one running call");
+  assert.ok(page.hasFocus(retract) && isBusy(retract));
+  state.mine = [submission(1), submission(3, "retracted")];
+  slow.release(json(state.mine[1]));
+  await page.settle();
+  assert.deepEqual(page.said(), ["Submission retracted."]);
+  assert.ok(!retract.isConnected);
+  assert.ok(page.hasFocus(card));
+});
+
+test("a retraction whose answer is lost is shown once the list has it", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(3)], queue: [] };
+  const page = await open(t, studioPage(state), (request) => {
+    if (request.method === "GET") return studioReads(state)(request);
+    state.mine = [submission(3, "retracted")];
+    return down();
+  }, "/", studioReads(state));
+  const card = page.find(/^Work 3/, "ARTICLE");
+  await page.press(buttonOf(card) as FakeNode);
+  await page.settle();
+  assert.deepEqual(page.said(), ["Submission retracted."]);
+  assert.match(card.textContent, /Status: retracted\./);
+  assert.ok(!buttonOf(card) && page.hasFocus(card));
+});
+
+test("a retraction that waits for the connection says so, also when the page is shown again", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(1), submission(3)], queue: [] };
+  const view = studioPage(state);
+  const page = await open(t, view, (request) => (request.method === "GET" ? studioReads(state)(request) : down()), "/", studioReads(state));
+  offline(t);
+  await page.press(buttonOf(page.find(/^Work 3/, "ARTICLE")) as FakeNode);
+  const wait = "Waiting for a connection to retract this submission. Keep this tab open.";
+  assert.deepEqual(page.said(), [wait]);
+  await page.openSamePage(null);
+  await page.openSamePage(view);
+  assert.ok(page.has(wait));
+  await online();
+  await page.settle();
+  assert.ok(!page.has(wait));
+  assert.equal(page.sent.filter(({ method }) => method === "DELETE").length, 1);
+});
+
+test("a review that was started is not called gone from the queue while the same page reads its queue again", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [], queue: [review(4)] };
+  const slow = gate();
+  const page = await open(t, studioPage(state), (request) => (request.path.endsWith("/review-queue") ? slow.answer : studioReads(state)(request)), "/", studioReads(state));
+  await page.change(page.find("Peer review feedback", "TEXTAREA"), "Name the baseline.");
+  await page.openSamePage(studioPage(state));
+  await page.settle();
+  assert.ok(page.has("Loading the review queue..."));
+  assert.equal(page.value(page.find("Peer review feedback", "TEXTAREA")), "Name the baseline.");
+  assert.doesNotMatch(page.text(), /no longer has this submission/);
+  slow.release(json([review(4)]));
+  await page.settle();
+  assert.equal(page.value(page.find("Peer review feedback", "TEXTAREA")), "Name the baseline.");
+});
+
+const buttonOf = (card: FakeNode) => card.all().find((node) => node.nodeName === "BUTTON");
 const readAgain = async (page: Awaited<ReturnType<typeof open>>, name: string) => {
   await act(async () => { await page.client.invalidateQueries({ queryKey: [name] }); });
   await page.settle();
 };
+
+for (const [name, late] of [["fails", false], ["is late", true]] as const) {
+  test(`an accepted retraction is shown when the refresh of the list ${name}, and is not offered again`, async (t) => {
+    const state: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(1), submission(3)], queue: [] };
+    const slow = gate();
+    let reads: (request: Request) => Answer = (request) => (late && request.path.endsWith("/my-submissions") ? slow.answer : down());
+    const view = studioPage(state);
+    const page = await open(t, view, (request) => (request.method === "GET" ? reads(request) : json(submission(3, "retracted"))), "/", studioReads(state));
+    const card = page.find(/^Work 3/, "ARTICLE");
+    const retracted = () => {
+      const now = page.find(/^Work 3/, "ARTICLE");
+      assert.match(now.textContent, /Status: retracted\./);
+      assert.ok(!buttonOf(now), "Retract is not offered again");
+      const other = page.find(/^Work 1/, "ARTICLE");
+      assert.match(other.textContent, /Status: submitted\./);
+      assert.equal(buttonOf(other)?.textContent, "Retract submission");
+    };
+    const button = buttonOf(card);
+    assert.ok(button);
+    await page.press(button);
+    await page.settle();
+    retracted();
+    assert.ok(page.hasFocus(card));
+    assert.ok(page.said().includes("Submission retracted."));
+    if (late) {
+      slow.release(down());
+      await page.settle();
+      retracted();
+    }
+    assert.ok(page.said().includes("Your submissions could not be refreshed. The last known list is shown."), "the rest of the list may be old");
+    // An answer that the API gave before the retraction, with a new number of reviews.
+    reads = (request) => (request.path.endsWith("/my-submissions") ? json([submission(1), { ...submission(3), review_count: 2 }]) : down());
+    await readAgain(page, "project-submissions");
+    retracted();
+    assert.match(card.textContent, /2 peer reviews recorded/);
+    reads = studioReads(state);
+    await page.showAgain();
+    await page.settle();
+    retracted();
+    assert.equal(page.sent.filter(({ method }) => method === "DELETE").length, 1);
+  });
+}
+
+test("only the card in use says that it is retracting or that its review is on its way, also when the page is shown again", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [submission(1), submission(3)], queue: [review(2), review(4)] };
+  const slow = gate();
+  const page = await open(t, studioPage(state), (request) => (request.method === "GET" ? studioReads(state)(request) : slow.answer), "/", studioReads(state));
+  const labels = () => [/^Work 1/, /^Work 3/, /^Review 2/, /^Review 4/].map((card) => {
+    const button = buttonOf(page.find(card, "ARTICLE"));
+    assert.ok(button);
+    return `${button.textContent}${isBusy(button) ? " (busy)" : ""}`;
+  });
+  const press = async (card: RegExp) => {
+    const button = buttonOf(page.find(card, "ARTICLE"));
+    assert.ok(button);
+    await page.press(button, 2);
+  };
+  await press(/^Work 3/);
+  await press(/^Review 4/);
+  const running = ["Retract submission (busy)", "Retracting... (busy)", "Submit review (busy)", "Submitting... (busy)"];
+  assert.deepEqual(labels(), running);
+  await press(/^Work 1/);
+  await press(/^Review 2/);
+  await page.showAgain();
+  await page.settle();
+  assert.deepEqual(labels(), running);
+  await press(/^Work 3/);
+  await press(/^Work 1/);
+  assert.equal(page.sent.filter(({ method }) => method !== "GET").length, 2, "one retraction and one review");
+  slow.release(down());
+  await page.settle();
+  assert.deepEqual(labels(), ["Retract submission", "Retract submission", "Submit review", "Submit review"]);
+});
+
+for (const [name, late] of [["fails", false], ["is late", true]] as const) {
+  test(`an accepted submission is in the list when the refresh ${name}, once, and can be retracted`, async (t) => {
+    const state: Studio = { catalog: [ROUTING_BRIEF], mine: [], queue: [] };
+    const slow = gate();
+    let reads: (request: Request) => Answer = (request) => (late && request.path.endsWith("/my-submissions") ? slow.answer : down());
+    let id = 6;
+    const page = await open(t, studioPage(state), (request) =>
+      request.method === "GET" ? reads(request) : json(request.method === "POST" ? submission((id += 1)) : submission(7, "retracted")), "/", studioReads(state));
+    const titles = () => page.find("Submitted evidence", "H2").closest("section")?.all()
+      .filter((node) => node.nodeName === "STRONG").map((node) => node.textContent);
+    const submit = page.find("Submit assignment", "BUTTON");
+    await page.press(submit);
+    await page.settle();
+    assert.ok(page.said().includes("Your project was submitted."));
+    assert.ok(page.hasFocus(submit));
+    assert.deepEqual(titles(), ["Work 7"]);
+    assert.doesNotMatch(page.text(), /No project submissions yet/);
+    if (late) {
+      slow.release(down());
+      await page.settle();
+      assert.deepEqual(titles(), ["Work 7"]);
+    }
+    assert.ok(page.said().includes("Your submissions could not be refreshed. The last known list is shown."));
+    await page.press(submit);
+    await page.settle();
+    assert.deepEqual(titles(), ["Work 8", "Work 7"], "the newest is first, as in the API's list");
+
+    const card = page.find(/^Work 7/, "ARTICLE");
+    const retract = buttonOf(card);
+    assert.ok(retract);
+    await page.press(retract);
+    await page.settle();
+    assert.match(card.textContent, /Status: retracted\./);
+    assert.ok(!buttonOf(card) && page.hasFocus(card));
+    await page.showAgain();
+    assert.deepEqual(titles(), ["Work 8", "Work 7"], "the page from the browser's history has the old list too");
+
+    // The API gives the newest submissions only, so an older one can leave the list.
+    reads = studioReads({ ...state, mine: [submission(9), submission(8)] });
+    await readAgain(page, "project-submissions");
+    assert.deepEqual(titles(), ["Work 9", "Work 8"]);
+    // The list of a new visit can be older than the answers too. They are of the same learner: another one gets a new cache.
+    reads = studioReads(state);
+    await page.showAgain(studioPage(state));
+    await page.settle();
+    assert.deepEqual(titles(), ["Work 8", "Work 7"]);
+    assert.ok(!page.said().includes("Your project was submitted."), "that was said on the earlier visit");
+  });
+}
+
+test("a submission keeps its state when the learner opens the same page again while it runs", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [], queue: [] };
+  let answer = gate();
+  const page = await open(t, studioPage(state), (request) => (request.method === "GET" ? down() : answer.answer), "/", studioReads(state));
+  const submit = page.find("Submit assignment", "BUTTON");
+  const posts = () => page.sent.filter(({ method }) => method === "POST").length;
+
+  await page.press(submit);
+  await page.openSamePage(studioPage(state));
+  assert.ok(submit.isConnected && isBusy(submit));
+  assert.equal(submit.textContent, "Submitting...");
+  await page.press(submit);
+  assert.equal(posts(), 1, "the running submission is not sent again");
+  answer.release(json(submission(7)));
+  await page.settle();
+  assert.ok(page.said().includes("Your project was submitted."));
+  assert.ok(page.said().includes("Your submissions could not be refreshed. The last known list is shown."));
+  page.find(/^Work 7/, "ARTICLE");
+  assert.ok(!isBusy(submit) && page.hasFocus(submit));
+
+  // A fresh visit also keeps the accepted submission while the personal reads are unavailable.
+  await page.openSamePage(studioPage(state));
+  page.find(/^Work 7/, "ARTICLE");
+
+  answer = gate();
+  await page.press(submit);
+  assert.equal(posts(), 2, "a later press sends");
+  await page.openSamePage(studioPage(state));
+  answer.release(json({ detail: "The summary is too short." }, 422));
+  await page.settle();
+  assert.ok(page.said().includes("The summary is too short."), "a refusal is said too");
+  assert.ok(!isBusy(submit));
+  await page.press(submit);
+  assert.equal(posts(), 3);
+});
+
+test("a peer review says its outcome, and the focus moves to the queue's heading when the card goes", async (t) => {
+  const state: Studio = { catalog: [ROUTING_BRIEF], mine: [], queue: [review(2), review(4)] };
+  let answer: () => Answer = down;
+  const page = await open(t, studioPage(state), (request) => (request.method === "GET" ? studioReads(state)(request) : answer()), "/", studioReads(state));
+  const card = page.find(/^Review 4/, "ARTICLE");
+  const send = card.all().find((node) => node.nodeName === "BUTTON");
+  const feedback = card.all().find((node) => node.nodeName === "TEXTAREA");
+  assert.ok(send && feedback);
+  await page.change(feedback, "Name the baseline.");
+  await page.press(send);
+  await page.settle();
+  const failed = "Your review has not arrived so far. Your text is still here, so you can try again.";
+  assert.deepEqual(page.said(), [failed]);
+  assert.ok(card.textContent.includes(failed));
+  assert.ok(page.hasFocus(send));
+
+  const slow = gate();
+  answer = () => slow.answer;
+  await page.press(send, 3);
+  assert.equal(page.sent.filter(({ method }) => method !== "GET").length, 2);
+  assert.equal(page.sent.at(-1)?.body.feedback, "Name the baseline.", "the text is still there after a failure");
+  assert.ok(page.hasFocus(send) && isBusy(send));
+  state.queue = [review(2)];
+  slow.release(json({}));
+  await page.settle();
+  assert.deepEqual(page.said(), ["Your review was sent."]);
+  assert.ok(page.hasFocus(page.find("Review queue", "H2")));
+});
 
 for (const [name, view, reads, panels] of [
   ["dashboard", dashboardPage, dashboardReads, [
     ["/insights/dashboard", "Your learning dashboard", "H1"], ["/insights/path", "Your next steps", "H2"],
     ["/insights/skill-gap", "Role-fit readiness", "H2"], ["/content/progress", "Recent notes and quiz history", "H2"],
   ]],
+  ["project studio", () => studioPage(STUDIO), studioReads(STUDIO), [
+    ["/projects/catalog", "Pick a practical challenge", "H2"], ["/projects/my-submissions", "Submitted evidence", "H2"],
+    ["/projects/review-queue", "Review queue", "H2"],
+  ]],
 ] as const) {
   test(`each Try again of the ${name} reads its own list, and the focus goes to its own heading`, async (t) => {
     let answer: (request: Request) => Answer = down;
     const page = await open(t, view(), (request) => answer(request), "/", reads);
-    const field = page.find("Describe your study question", "TEXTAREA");
+    const field = page.find(name === "dashboard" ? "Describe your study question" : "Solution summary", "TEXTAREA");
     for (const [path, title, tag] of panels) {
       const heading = page.find(title, tag);
       const failAll = async () => {
@@ -675,7 +1039,7 @@ test("a note says that it is saved or not, is sent once, and older notes stay wh
   assert.equal(writes(), 1);
   answer.release(down());
   await page.settle();
-  assert.deepEqual(page.said(), ["Your note may not be saved. Your text is still here, so you can try again."]);
+  assert.deepEqual(page.said(), ["It is not known if your note was saved. You can try again."]);
   assert.ok(page.hasFocus(save));
 
   answer = gate();
@@ -799,9 +1163,13 @@ for (const [name, view, reads, waits, old] of [
   ["dashboard", dashboardPage, dashboardReads, {
     "learning-dashboard": "your progress", "adaptive-path": "your next steps", "skill-gap": "this report", "course-progress": "your module states, notes and quiz history",
   }, [/This list could not be refreshed\. Your newest check-in may be missing\./]],
+  ["project studio", () => studioPage({ catalog: [], mine: [], queue: [] }), studioReads({ catalog: [], mine: [], queue: [] }), {
+    "project-catalog": "the projects", "project-submissions": "your submissions", "project-review-queue": "the review queue",
+  }, [/Some of these numbers could not be refreshed\. The last known ones are shown\./]],
 ] as const) {
   test(`each part of the ${name} says when its new read waits for the network`, async (t) => {
     const page = await open(t, view(), reads, "/", reads);
+    const empty = [/No projects are available yet/, /No project submissions yet/, /No peer submissions are waiting/];
     assert.deepEqual(page.said(), []);
     offline(t);
     const said: string[] = [];
@@ -811,14 +1179,137 @@ for (const [name, view, reads, waits, old] of [
       assert.deepEqual(page.said(), said);
     }
     for (const text of old) assert.match(page.text(), text);
+    for (const text of empty) assert.doesNotMatch(page.text(), text);
     assert.equal(page.sent.length, 0);
     await online();
     await page.settle();
     assert.deepEqual(page.said(), []);
-    assert.equal(page.sent.length, 4);
+    assert.equal(page.sent.length, Object.keys(waits).length);
     for (const text of old) assert.doesNotMatch(page.text(), text);
+    if (name === "project studio") for (const text of empty) assert.match(page.text(), text);
   });
 }
+
+test("a paused first lesson history read explains the wait and resumes without submitting the question", async (t) => {
+  offline(t);
+  const answer = gate();
+  const page = await open(t, createElement(QAPanel, { lessonSlug: "lesson", seedQuestions: [] }), () => answer.answer);
+  const wait = "Waiting for a connection to load recent questions.";
+  const empty = "No saved Q&A yet for this lesson.";
+  const loading = "Loading recent questions...";
+  assert.ok(!page.has(wait), "the closed panel does not announce a background wait");
+  const toggle = page.find("Show recent questions", "BUTTON");
+  await page.press(toggle);
+  assert.ok(page.has(wait) && !page.has(empty) && !page.has(loading));
+  assert.ok(page.hasFocus(toggle));
+  assert.equal(page.sent.length, 0);
+  await online();
+  await page.settle();
+  assert.deepEqual(page.sent.map(({ method, path }) => [method, path]), [["GET", "/qa/history"]]);
+  assert.ok(page.has(loading) && !page.has(wait) && !page.has(empty));
+  answer.release(json([]));
+  await page.settle();
+  assert.ok(page.has(empty) && !page.has(wait) && !page.has(loading));
+  assert.ok(page.hasFocus(toggle));
+});
+
+test("an empty question history is not called empty while its next read waits, runs or has failed", async (t) => {
+  let answer: () => Answer = () => json([]);
+  const page = await open(t, createElement(QAPanel, { lessonSlug: "lesson", seedQuestions: [] }), () => answer());
+  const empty = "No saved Q&A yet for this lesson.";
+  await page.press(page.find("Show recent questions", "BUTTON"));
+  assert.ok(page.has(empty));
+  offline(t);
+  await readAgain(page, "qa-history");
+  assert.ok(page.has("Waiting for a connection to load recent questions.") && !page.has(empty));
+  const slow = gate();
+  answer = () => slow.answer;
+  await online();
+  await page.settle();
+  assert.ok(!page.has(empty));
+  slow.release(down());
+  await page.settle();
+  assert.ok(page.has("Could not load recent questions.") && !page.has(empty));
+});
+
+test("a question is asked once, and its button keeps the focus until the answer is there", async (t) => {
+  const slow = gate();
+  const page = await open(t, createElement(QAPanel, { lessonSlug: "lesson", seedQuestions: ["Why?"] }), ({ path }) => (path === "/qa/ask" ? slow.answer : json([])));
+  const ask = page.find("Ask a question", "BUTTON");
+  await page.press(ask);
+  await page.press(ask);
+  assert.ok(page.has("Retrieving...") && isBusy(ask) && page.hasFocus(ask));
+  assert.equal(page.sent.filter(({ path }) => path === "/qa/ask").length, 1);
+  slow.release(down());
+  await page.settle();
+  assert.ok(!isBusy(ask) && page.hasFocus(ask));
+});
+
+const panelFailures = [
+  [502, null],
+  [0, null],
+  [422, "Review this field."],
+  [429, "Too many requests right now. Wait about 12 seconds and try again."],
+] as const;
+
+function failedReply(status: number): Response {
+  if (status === 0) throw new TypeError("synthetic connection loss");
+  return Response.json({ detail: status === 422 ? "Review this field." : "synthetic upstream detail" }, {
+    status, headers: { "Retry-After": "12" },
+  });
+}
+
+test("lesson answers and recent questions hide internal errors but keep refusals and the rate limit", async (t) => {
+  for (const [status, refusal] of panelFailures) {
+    await t.test(String(status || "lost reply"), async (inner) => {
+      const panel = createElement(QAPanel, { lessonSlug: "lesson", seedQuestions: ["Why?"] });
+      const page = await open(inner, panel, () => failedReply(status));
+      await page.press(page.find("Show recent questions", "BUTTON"));
+      await page.press(page.find("Ask a question", "BUTTON"));
+      await page.settle();
+      assert.deepEqual(page.sent.map(({ path }) => path), ["/qa/history", "/qa/ask"]);
+      const [answer, history] = page.text().split("Your last 5 questions");
+      assert.ok(answer.includes(refusal ?? "Could not retrieve an answer right now."));
+      assert.ok(history.includes(refusal ?? "Could not load recent questions."));
+      assert.doesNotMatch(page.text(), /synthetic (connection loss|upstream detail)/);
+    });
+  }
+});
+
+test("a quiz save with no confirmation never reports the earlier save as this one", async (t) => {
+  for (const [status, refusal] of panelFailures) {
+    await t.test(String(status || "lost reply"), async (inner) => {
+      let attempts = 0;
+      const panel = createElement(QuizPanel, { lessonSlug: "lesson", questions: [
+        { id: "q1", question_type: "short_answer", prompt: "Why?", choices: [], difficulty: "core" },
+      ] });
+      const held = gate();
+      const page = await open(inner, panel, ({ path }) => {
+        if (path === "/analytics/events") return json({});
+        assert.equal(path, "/content/quiz-attempts");
+        attempts += 1;
+        return attempts === 1 ? json({ attempt_id: 7, score: 1, feedback: [] }) : held.answer.then(() => failedReply(status));
+      });
+      const field = page.find("Answer for question 1: Why?", "TEXTAREA");
+      await page.change(field, "First answer.");
+      await page.press(page.find("Save attempt", "BUTTON"));
+      await page.settle();
+      assert.match(page.text(), /Saved attempt #7/);
+      await page.change(field, "Another answer.");
+      const save = page.find("Save attempt", "BUTTON");
+      await page.press(save);
+      await page.press(save);
+      assert.ok(page.has("Saving...") && isBusy(save) && page.hasFocus(save));
+      assert.doesNotMatch(page.text(), /Saved attempt #/, "nor while it runs");
+      held.release(json({}));
+      await page.settle();
+      assert.equal(attempts, 2);
+      assert.ok(page.hasFocus(save));
+      assert.ok(page.has(refusal ?? "We couldn't confirm whether this attempt was saved. Saving again may create another attempt."));
+      assert.doesNotMatch(page.text(), /synthetic (connection loss|upstream detail)|Saved attempt #|Recorded score:/);
+    });
+  }
+});
 
 // ------------------------------------------------------------------------------------------------------------ account
 

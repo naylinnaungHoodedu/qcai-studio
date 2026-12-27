@@ -5,10 +5,7 @@ import { useMemo, useState } from "react";
 import { postAnalyticsEvent, recordQuizAttempt } from "@/lib/api";
 import { feedbackFor, feedbackForAnswer, resultLabel } from "@/lib/quiz-feedback";
 import { QuizAttemptResult, QuizQuestion } from "@/lib/types";
-
-function toErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
+import { actionError, ignoreHeldKey } from "@/components/live-status";
 
 // Plan Phase 4 B (R-42): the questions carry no answer key, and the panel computes no score. The server scores a saved
 // attempt and returns its feedback; the model answer and rubric of each answered question come from that response.
@@ -37,7 +34,7 @@ export function QuizPanel({
   const hasFreeResponseQuestion = questions.some((question) => question.choices.length === 0);
 
   async function handleSaveAttempt() {
-    if (!answeredCount) {
+    if (!answeredCount || isSaving) {
       return;
     }
     setIsSaving(true);
@@ -51,7 +48,7 @@ export function QuizPanel({
         score: result.score,
       }).catch(() => null);
     } catch (error) {
-      setSaveError(toErrorMessage(error, "Could not save this attempt."));
+      setSaveError(actionError(error, "We couldn't confirm whether this attempt was saved. Saving again may create another attempt."));
     } finally {
       setIsSaving(false);
     }
@@ -146,9 +143,12 @@ export function QuizPanel({
       </div>
       <div className="button-row">
         <button
+          // Not disabled while it saves, because a disabled button loses the focus.
+          aria-disabled={isSaving}
           className="primary-button"
-          disabled={isSaving || answeredCount === 0}
+          disabled={answeredCount === 0}
           onClick={() => void handleSaveAttempt()}
+          onKeyDown={ignoreHeldKey}
           type="button"
         >
           {isSaving ? "Saving..." : "Save attempt"}
@@ -162,7 +162,7 @@ export function QuizPanel({
       ) : null}
       <div aria-live="polite" role="status">
         {saveError ? <p className="muted">{saveError}</p> : null}
-        {savedAttempt ? (
+        {savedAttempt && !isSaving && !saveError ? (
           <p className="muted">
             Saved attempt #{savedAttempt.attempt_id}. Recorded score: {savedAttempt.score} / {questions.length}.
             {savedAttempt.feedback?.length ? " Feedback is shown under each question." : null}

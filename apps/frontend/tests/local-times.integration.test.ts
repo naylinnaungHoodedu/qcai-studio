@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import type { TestContext } from "node:test";
 
@@ -11,6 +12,7 @@ import StatusPage from "../src/app/status/page";
 import { BuilderFeed } from "../src/components/builder-studio";
 import { LearningDashboardView } from "../src/components/learning-dashboard";
 import { LocalTime } from "../src/components/local-time";
+import { ProjectsStudio } from "../src/components/projects-studio";
 
 // The server knows neither the reader's time zone nor the reader's format. A page that writes a time in "its own" zone
 // into the first markup differs from the browser's first render, and React then throws the markup away (error 418).
@@ -38,6 +40,12 @@ const PAGES: Array<[name: string, times: number, page: () => ReactElement, answe
       pulses: [{ id: 1, motivation_level: 4, focus_level: 3, energy_level: 3, session_minutes: 30, created_at: AT }],
     },
   }],
+  ["project studio", 1, () => createElement(ProjectsStudio, { initialCatalog: [], pageRead: pageRead() }), {
+    "project-submissions": { startedStep: 1, items: [{
+      id: 1, project_slug: "routing", project_title: "Routing brief", title: "Work", solution_summary: "", implementation_notes: "",
+      confidence_level: 3, status: "submitted", ai_recommendations: [], average_peer_score: null, review_count: 0, created_at: AT,
+    }] },
+  }],
   ["builder", 1, () => createElement(BuilderFeed, {
     pageRead: pageRead(),
     initialFeed: [{ id: 1, public_handle: "handle-1", scenario_slug: "one", scenario_title: "A map", caption: "", completion_percent: 100, created_at: AT }],
@@ -63,6 +71,15 @@ for (const [name, times, page, answers] of PAGES) {
     assert.equal(server.split(`<time dateTime="${AT}">${FIRST_TEXT}</time>`).length - 1, times);
   });
 }
+
+test("no page or component writes a time in a format of its own", () => {
+  const src = new URL("../src/", import.meta.url);
+  const own = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter((name) => /\.tsx?$/.test(name) && /new Date\([^)]*\)\.toLocale/.test(readFileSync(new URL(name, src), "utf8")));
+  // The chat shows its times only after the reader opened it, so they are never in the first markup.
+  assert.deepEqual(own.sort(), ["components/local-time.tsx", "components/teaching-assistant-chat.tsx"]);
+});
 
 // SQLite gives the API times without a zone. They are UTC.
 const OFFSETS = { UTC: 0, "America/New_York": 300, "Asia/Kolkata": -330 };

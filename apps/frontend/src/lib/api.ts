@@ -237,6 +237,7 @@ async function sendRequest<T>(url: string, options: RequestInit, aboutLearner: b
       accountNamed(null);
     }
     const terminal = response.status === 503 && response.headers.get("X-Tutor-Submission-Status") === "new-submission-required";
+    let messageIsDetail = false;
     let detail =
       describeApiError(response.status, response.headers, {}) || `API request failed: ${response.status}`;
     if (late) {
@@ -247,11 +248,12 @@ async function sendRequest<T>(url: string, options: RequestInit, aboutLearner: b
       const describedError = describeApiError(response.status, response.headers, payload);
       if (describedError) {
         detail = describedError;
+        messageIsDetail = payload.detail === describedError;
       }
     } catch {
       // Keep the status-based fallback when the error body is not JSON.
     }
-    throw new ApiError(response.status, detail, terminal);
+    throw new ApiError(response.status, detail, terminal, messageIsDetail);
   }
 
   return response.json() as Promise<T>;

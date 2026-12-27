@@ -73,7 +73,7 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
               ? "Your note was saved as you sent it. The text that is here now is not saved yet."
               : "Note saved."
             : mutation.isError
-              ? actionError(mutation.error, "Your note may not be saved. Your text is still here, so you can try again.")
+              ? actionError(mutation.error, "It is not known if your note was saved. You can try again.")
               : null}
         </LiveStatus>
       </form>
