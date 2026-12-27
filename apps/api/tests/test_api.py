@@ -1641,6 +1641,8 @@ def test_public_feed_leaderboard_and_review_queue_carry_no_internal_ids():
     guest_id = f"guest-{uuid4().hex}"
     player_id = f"arena-{uuid4().hex[:8]}"
     with SessionLocal() as session:
+        session.add(UserAccount(user_id=account_id, email=account_id, password_hash="synthetic"))
+        session.commit()
         top_xp = (session.scalar(select(func.max(ArenaProfile.xp))) or 0) + 500
         session.add_all(
             [
@@ -1690,6 +1692,8 @@ def test_public_handles_are_stable_random_and_pass_fixture_personas_through():
     first_id = f"guest-{uuid4().hex}"
     second_id = f"acct-{uuid4()}"
     with SessionLocal() as session:
+        session.add(UserAccount(user_id=second_id, email=second_id, password_hash="synthetic"))
+        session.commit()
         handles = public_handles(session, [first_id, second_id, "fixture-ac-07"])
         again = public_handles(session, [first_id])
 

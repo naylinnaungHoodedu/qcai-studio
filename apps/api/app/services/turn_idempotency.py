@@ -38,6 +38,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.config_package import TutorPipelineParams, canonical_sha256
 from app.db_models import TutorTurnIdempotency
 
@@ -123,6 +124,7 @@ def new_claim(*, user_id: str, key_digest: str, request_digest: str, now: dateti
 def fill(db: Session, claim: TutorTurnIdempotency, *, turn_id: str, response_body: str) -> None:
     """Fill this request's claim inside the turn's transaction, or raise ClaimLost (409) when the claim is no longer
     this request's: replaced by a retry after the lease, or removed (spec 18.8 F13). The turn then rolls back."""
+    lock_local_accounts(db, claim.user_id)
     changed = db.execute(
         update(TutorTurnIdempotency)
         .where(TutorTurnIdempotency.id == claim.id, TutorTurnIdempotency.claim_token == claim.claim_token, TutorTurnIdempotency.response_body.is_(None))

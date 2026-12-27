@@ -91,8 +91,9 @@ def register_local_account(db: Session, email: str, password: str) -> UserAccoun
         role="learner",
     )
     db.add(account)
+    db.flush()
+    db.expunge(account)  # Do not reload a registration that erasure can now remove.
     db.commit()
-    db.refresh(account)
     return account
 
 

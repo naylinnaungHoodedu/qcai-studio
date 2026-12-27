@@ -1,6 +1,7 @@
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import begin_sqlite_write, lock_local_accounts
 from app.db_models import PeerReview, ProjectSubmission
 from app.schemas import (
     PeerReviewRead,
@@ -10,7 +11,7 @@ from app.schemas import (
     ProjectSubmissionRead,
     ReviewQueueItem,
 )
-from app.services.public_handles import public_handles
+from app.services.public_handles import available_author, public_handles
 from app.services.text_utils import sanitize_user_text
 
 
@@ -217,27 +218,27 @@ def list_user_submissions(db: Session, user_id: str, limit: int = 12, offset: in
 
 
 def list_review_queue(db: Session, user_id: str, limit: int = 8, offset: int = 0) -> list[ReviewQueueItem]:
-    submissions = db.scalars(
-        select(ProjectSubmission)
+    queued = db.execute(
+        select(ProjectSubmission.id, ProjectSubmission.user_id, ProjectSubmission.project_slug,
+               ProjectSubmission.title, ProjectSubmission.solution_summary, ProjectSubmission.implementation_notes)
         .where(
             ProjectSubmission.user_id != user_id,
             ProjectSubmission.status == "submitted",
             ProjectSubmission.is_deleted.is_(False),
+            ProjectSubmission.project_slug.in_(_PROJECT_INDEX),
+            ~select(PeerReview.submission_id).where(
+                PeerReview.reviewer_user_id == user_id, PeerReview.submission_id == ProjectSubmission.id,
+            ).exists(),
+            available_author(db, ProjectSubmission.user_id),
         )
         .order_by(ProjectSubmission.created_at.desc(), ProjectSubmission.id.desc())
+        .offset(offset).limit(limit)
     ).all()
-    existing_reviewed_ids = {
-        review.submission_id
-        for review in db.scalars(select(PeerReview).where(PeerReview.reviewer_user_id == user_id)).all()
-    }
-    queued = [
-        submission
-        for submission in submissions
-        if submission.id not in existing_reviewed_ids and submission.project_slug in _PROJECT_INDEX
-    ][offset : offset + limit]
-    handles = public_handles(db, (submission.user_id for submission in queued))
+    handles = public_handles(db, (submission.user_id for submission in queued), omit_unavailable=True)
     items: list[ReviewQueueItem] = []
     for submission in queued:
+        if submission.user_id not in handles:
+            continue
         project = _PROJECT_INDEX[submission.project_slug]
         items.append(
             ReviewQueueItem(
@@ -254,14 +255,6 @@ def list_review_queue(db: Session, user_id: str, limit: int = 8, offset: int = 0
     return items
 
 
-def begin_sqlite_project_write(db: Session) -> None:
-    """SQLite ignores FOR UPDATE. Take its single writer slot before the first protected read."""
-    if db.get_bind().dialect.name == "sqlite":
-        connection = db.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
-
-
 def submit_peer_review(
     db: Session,
     reviewer_user_id: str,
@@ -271,10 +264,12 @@ def submit_peer_review(
 ) -> PeerReviewRead:
     # Serialize the duplicate check with its insert, even for the first review
     # (there is no review row to lock yet).
-    begin_sqlite_project_write(db)
+    begin_sqlite_write(db)
     if db.get_bind().dialect.name == "postgresql":
         # A stalled writer must not hold this request and its connection. The route answers with a 503.
         db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    # The route already holds this lock. Direct callers need it before the submission row.
+    lock_local_accounts(db, reviewer_user_id)
     submission = db.scalar(
         select(ProjectSubmission)
         .where(ProjectSubmission.id == submission_id)
@@ -322,9 +317,10 @@ def submit_peer_review(
 
 
 def retract_project_submission(db: Session, user_id: str, submission_id: int) -> ProjectSubmissionRead:
-    begin_sqlite_project_write(db)
+    begin_sqlite_write(db)
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    lock_local_accounts(db, user_id)
     submission = db.scalars(
         select(ProjectSubmission).where(ProjectSubmission.id == submission_id, ProjectSubmission.user_id == user_id)
         .with_for_update().execution_options(populate_existing=True)

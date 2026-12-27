@@ -92,8 +92,9 @@ def _rows_of(user_id: str) -> LeafCondition:
 
 def erase_user(db: Session, user_id: str) -> dict[str, int]:
     """Delete every row keyed to `user_id`, whatever the provider. The caller commits."""
+    db.info.pop("account_write_locks", None)
     if db.get_bind().dialect.name == "postgresql":
-        # Local project writers take KEY SHARE on this account before inserting, even without Phase 8.
+        # Local writers hold KEY SHARE until commit, even without Phase 8.
         account = Base.metadata.tables["user_accounts"]
         db.execute(select(account.c.user_id).where(account.c.user_id == user_id).with_for_update())
     return _delete_children_first(db, _deletion_conditions(_rows_of(user_id)))

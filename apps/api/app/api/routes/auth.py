@@ -229,12 +229,7 @@ def register_account(
     except HTTPException as exc:
         record_security_event("auth.register", "failure", connection=request, details={"status": exc.status_code})
         raise
-    session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
-    _set_auth_cookies(response, request, settings, session_token, csrf_token)
-    record_security_event(
-        "auth.register", "success", connection=request, actor_role=account.role, subject=account.user_id
-    )
-    return AuthSessionRead(
+    result = AuthSessionRead(
         status="registered",
         user=UserProfile(
             user_id=account.user_id,
@@ -244,6 +239,12 @@ def register_account(
             can_delete_account=True,
         ),
     )
+    session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
+    _set_auth_cookies(response, request, settings, session_token, csrf_token)
+    record_security_event(
+        "auth.register", "success", connection=request, actor_role=result.user.role, subject=result.user.user_id
+    )
+    return result
 
 
 @router.post("/login", response_model=AuthSessionRead)
@@ -266,8 +267,25 @@ def login_account(
         )
     try:
         account = authenticate_local_account(db, payload.email, payload.password)
-        session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
+        result = AuthSessionRead(
+            status="signed_in",
+            user=UserProfile(
+                user_id=account.user_id,
+                email=account.email,
+                role=account.role,
+                auth_provider="local",
+                can_delete_account=True,
+            ),
+        )
+        try:
+            session_token, csrf_token, _expires_at = create_local_session(db, account.user_id)
+        except HTTPException as exc:
+            # Erasure after verification can refuse either the account or its learner guard.
+            if exc.status_code not in (401, 409):
+                raise
+            raise HTTPException(401, "Invalid email or password.") from exc
     except HTTPException as exc:
+        db.rollback()  # Release SQLite's writer before the independent failure counter.
         failures = sign_in_lockout.register_failure(payload.email) if exc.status_code == 401 else 0
         record_security_event("auth.login", "failure", connection=request, details={"status": exc.status_code})
         if failures == settings.auth_lockout_failures:
@@ -275,17 +293,8 @@ def login_account(
         raise
     sign_in_lockout.clear(payload.email)
     _set_auth_cookies(response, request, settings, session_token, csrf_token)
-    record_security_event("auth.login", "success", connection=request, actor_role=account.role, subject=account.user_id)
-    return AuthSessionRead(
-        status="signed_in",
-        user=UserProfile(
-            user_id=account.user_id,
-            email=account.email,
-            role=account.role,
-            auth_provider="local",
-            can_delete_account=True,
-        ),
-    )
+    record_security_event("auth.login", "success", connection=request, actor_role=result.user.role, subject=result.user.user_id)
+    return result
 
 
 @router.post("/logout", response_model=AuthActionRead)

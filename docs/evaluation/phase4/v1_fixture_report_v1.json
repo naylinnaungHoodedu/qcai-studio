@@ -1,8 +1,8 @@
 {
  "report": "qcai-v1-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T21:53:24+00:00",
- "commit": "e1a91abe227aa96948e1698f8dfcbcb02ff8c7bf",
+ "created_at": "2026-12-27T02:10:13+00:00",
+ "commit": "895289bd855dc44cc0dc63348737f9af73cf804f",
  "evidence_class": "fixture measurements, not research results (plan Phase 4 H)",
  "public_corpus_only": true,
  "fixtures": {
@@ -1258,7 +1258,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 21.535,
+    "p95_ms": 24.691,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2485,7 +2485,7 @@
    ],
    "expected_missing": [],
    "latency": {
-    "p95_ms": 9.503,
+    "p95_ms": 14.555,
     "budget_ms": 250,
     "within_budget": true
    }
@@ -2539,7 +2539,7 @@
   "contained": true
  },
  "latency": {
-  "p95_ms": 10.973,
+  "p95_ms": 13.471,
   "budget_ms": 250,
   "within_budget": true
  },
@@ -2553,7 +2553,7 @@
    "apps/api/app/core/config_package.py": "ad238ad15906b6738429aa0e210c31193b183100dea1123241973b3306bb2439",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
-   "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
+   "apps/api/app/core/db.py": "e55c0596ad6325e81aca0adf0bea8043c74757846e80807ccff8ca8a39cb8444",
    "apps/api/app/core/exception_text.py": "7debffda2d18e374155b4bf522a2a12ebacce41c70ce0aa0b1de9cf208e87125",
    "apps/api/app/core/log_redaction.py": "6c864f44a125eb8f679665615b799cbcb515c3d99450b71961e54e06103236c7",
    "apps/api/app/core/manifest_v2.py": "4d9ee620405cd32be8f8d0035d8ebe6be7d227e639d25d8d9c76e7de9bfe9eb4",
@@ -2646,6 +2646,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v1_fixtures.py": "eef14c4c906aa9abb209c97b83bf78c077ca7a6642febbc0d09b0665b86405bd"
   },
-  "sha256": "e7974d5bbbf48bfeb8db3183104fa1729bc4f1dc9e2bf39570697fc9eff8886f"
+  "sha256": "de4a2bbf7f729e3eb2e0efcd5259456d053817e9659579939a23d94e95e9d7ed"
  }
 }

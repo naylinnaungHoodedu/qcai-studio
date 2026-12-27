@@ -12,6 +12,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.config_package import canonical_sha256
 from app.core.db import SessionLocal
 from app.db_models import (
@@ -244,7 +245,8 @@ class Submission:
         link.lease_until = None
         # Expiry and erasure take the link before the replay. Autoflush is off.
         db.flush()
-        legacy.fill(db, Replay(id=self.replay_id, claim_token=self.token), turn_id=turn_id, response_body=serialized)
+        legacy.fill(db, Replay(id=self.replay_id, claim_token=self.token, user_id=self.writer.identifier),
+                    turn_id=turn_id, response_body=serialized)
 
     def publication_failed(self):
         if self.attempt_id is None:
@@ -343,6 +345,7 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
     """Serialize admission globally by key and personally by the erasable replay binding."""
     writer = db.info.get("learner_writer") or learner_writer(db, user.provider, user.user_id)
     writer.lock(db)
+    lock_local_accounts(db, user.user_id)
     digest = legacy.key_sha256(key)
     request_digest = canonical_sha256({"route": route, "payload": payload.model_dump(mode="json"), "presentation_plan": plan})
     expiry = min(issued + WINDOW, now + WINDOW)
@@ -352,6 +355,7 @@ def claim(db: Session, user, key, issued, route, payload, plan, now, settings):
         # Retain the fingerprint even if the legacy binding is erased immediately after this check.
         db.commit()
         writer.lock(db)
+        lock_local_accounts(db, user.user_id)
         fresh = False
     if fresh:
         if not settings.tutor_provider_attempts_enabled:

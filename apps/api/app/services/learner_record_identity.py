@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.safe_input import text_matches
 from app.core.client_identity import keyed_digest
 from app.core.config import Settings, get_settings
@@ -87,6 +88,8 @@ def _transfer(db: Session, former: str, target: str, *, learner_only: bool) -> d
     moved = {}
     if learner_only:
         lock_learner_write(db, target)
+    lock_local_accounts(db, former, target)
+    if learner_only:
         moved["learner_records"] = _merge_records(db, former, target)
         for row in db.scalars(select(LearnerReplica).where(LearnerReplica.user_id == former)):
             existing = db.scalar(select(LearnerReplica).where(
@@ -129,6 +132,7 @@ def bind_subject(
         recheck_learner_principal(db, provider, identifier)
     digest = principal_digest(provider, identifier)
     candidate = f"subj-{uuid4().hex}"
+    lock_local_accounts(db, identifier, candidate)
     db.execute(
         insert_for(db)(LearnerSubject).values(principal_digest=digest, user_id=candidate, provider=provider)
         .on_conflict_do_nothing(index_elements=["principal_digest"])

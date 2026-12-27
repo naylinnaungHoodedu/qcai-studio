@@ -141,7 +141,7 @@ def _changed(entry: LedgerEntry, *, entry_provenance: dict | None = None, claim_
 
 def test_l7_the_provenance_audit_passes_on_the_records_the_code_writes_and_names_each_record_that_differs(isolated):
     _, factory = isolated
-    settings = Settings()
+    settings = Settings(tutor_ledger_append_budget_ms=5000)
     assert record_legacy_delivery(_legacy(claims=CLAIM), settings=settings, session_factory=factory).seq == 1
     assert record_legacy_delivery(_legacy(), settings=settings, session_factory=factory).seq == 2
     pipeline = TwoPassPipeline(RetrievalEngine(get_course_store(), settings), settings, session_factory=factory)

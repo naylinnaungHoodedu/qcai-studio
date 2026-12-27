@@ -105,6 +105,8 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A verified session is required.")
     # The rate limiter keys on this validated principal, never on a client header (task 1.6).
     request.state.principal = user
+    if user.provider == "local":
+        db.info["local_account_id"] = user.user_id
     if user.provider != "demo" and has_bearer_subject(user) and phase8_writes_enabled(settings):
         writer = learner_writer(db, user.provider, user.user_id)
         request.state.learner_write_observation = writer.observation

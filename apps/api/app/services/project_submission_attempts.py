@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.db import ConnectTimeout
 from app.db_models import ProjectSubmission
 from app.schemas import ProjectSubmissionCreate, ProjectSubmissionRead
@@ -78,6 +79,8 @@ def submit_once(
     writer = db.info.get("learner_writer")
     if writer is not None:
         writer.lock(db)
+    # Direct service calls also need the owner before the receipt lookup.
+    lock_local_accounts(db, user_id)
     row = db.scalar(lookup)
     if row is None:
         # Catalogue membership and feedback are needed only for new work. On a

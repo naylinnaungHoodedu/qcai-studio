@@ -30,6 +30,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.config_package import get_config_package
 from app.core.corpus_governance import CorpusRegistry, get_corpus_registry
 from app.core.config import Settings
@@ -254,9 +255,6 @@ class TutorOrchestrator:
         new_thread = thread is None
         if new_thread:
             thread = TutorThread(id=f"thread-{uuid4()}", user_id=user.user_id, title=_thread_title(payload.message))
-            if not generating:
-                db.add(thread)
-                db.flush()
 
         resolved_query, history = self._resolve_query(db, thread, payload.message, payload.history)
         # Learner state stays out of the assistant until the two-pass tutor exists (AC-1-14, R-41). P2-12-D-18: only
@@ -277,9 +275,6 @@ class TutorOrchestrator:
             top_k=payload.top_k,
             **extra,
         )
-        if new_thread and generating:
-            db.add(thread)
-            db.flush()
 
         registry = get_corpus_registry(self.settings)
         package = get_config_package(self.settings)
@@ -332,6 +327,12 @@ class TutorOrchestrator:
             contained = guard_contained(contained, store=self._store(), package=package, surface="tutor",
                                         disclosure_shown=self.settings.evidence_panel_enabled).contained
         record_citations("tutor", len(contained.citations), contained.dropped_unresolved, 0)
+        # Generation, retrieval and containment are finished. Acquire the owner
+        # before either creating a thread or taking the existing thread's row lock.
+        lock_local_accounts(db, user.user_id)
+        if new_thread:
+            db.add(thread)
+            db.flush()
         user_message_id = f"message-{uuid4()}"
         # Times are set here, not by the database, so the learner's turns of a thread have a strict order even
         # within one second on SQLite and within one transaction on PostgreSQL (Phase 3 spec M5): the reply follows

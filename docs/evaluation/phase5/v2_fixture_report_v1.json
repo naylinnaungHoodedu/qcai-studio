@@ -1,8 +1,8 @@
 {
  "report": "qcai-v2-fixture-report",
  "format_version": 1,
- "created_at": "2026-12-26T21:53:28+00:00",
- "commit": "e1a91abe227aa96948e1698f8dfcbcb02ff8c7bf",
+ "created_at": "2026-12-27T02:10:15+00:00",
+ "commit": "895289bd855dc44cc0dc63348737f9af73cf804f",
  "evidence_class": "fixture measurements, not research results (plan Phase 5 H: V-2, V-4 are E2 results, never claimed from fixtures)",
  "public_corpus_only": true,
  "config_package": {
@@ -227,7 +227,7 @@
  "latency": {
   "p95_ms": {
    "gateway_call": 0.041,
-   "panel": 9.018
+   "panel": 11.389
   }
  },
  "result": "pass",
@@ -240,7 +240,7 @@
    "apps/api/app/core/config_package.py": "ad238ad15906b6738429aa0e210c31193b183100dea1123241973b3306bb2439",
    "apps/api/app/core/corpus_governance.py": "5ae312d74de4140a5db80da6a539c6fcc13e188d78a31ad217f4f4b5fc380a84",
    "apps/api/app/core/data_planes.py": "195f35a4a4a01cabeb32d48a0d81c1beb0ca714e943d7c154abe3e96a35a5976",
-   "apps/api/app/core/db.py": "b8caef99fa35ef8c8caafec487f3fa4f4498d344afd8d4391e37951db4533711",
+   "apps/api/app/core/db.py": "e55c0596ad6325e81aca0adf0bea8043c74757846e80807ccff8ca8a39cb8444",
    "apps/api/app/core/exception_text.py": "7debffda2d18e374155b4bf522a2a12ebacce41c70ce0aa0b1de9cf208e87125",
    "apps/api/app/core/guest_tokens.py": "669ff47886948bad02563610fbb42c856459544ef11cc03a5169591b98e8a319",
    "apps/api/app/core/log_redaction.py": "6c864f44a125eb8f679665615b799cbcb515c3d99450b71961e54e06103236c7",
@@ -281,9 +281,9 @@
    "apps/api/app/services/ehmf/library.py": "04b2df7fb25fd14bbc929be622113ef0c916f881e148d31c459a4ac669e7bd27",
    "apps/api/app/services/ehmf/routing.py": "9ef0d00d92ed6295255f7ef6384d424fa2acf7554ca49afd4a1f5e8fd92bb4bd",
    "apps/api/app/services/ehmf/vocabulary.py": "66325cd0a261e5ad7163cc96b33068d38b1ab86def36c70758ec5959c265b89e",
-   "apps/api/app/services/erasure.py": "8f5f4434b8d65e190674ecd2879b4a39a9983ff8068e0d58890203a9165d449b",
+   "apps/api/app/services/erasure.py": "4642fc724093f1bd1f590fdbc0ee9b8d5f78f2fee305f9818481f7ba75d09718",
    "apps/api/app/services/guest_sessions.py": "a499edbd6fbc2a10c38e7ef9f85df9343c09ef239f43fd10538506d92f8013a1",
-   "apps/api/app/services/learner_record_lock.py": "3efb2debc77967cf89251e49e865bd9b8757beb0ef3bcfde298f1b493e585b62",
+   "apps/api/app/services/learner_record_lock.py": "b7f76e9f4075f02da019676a9f8644765a6e9ded3199a3ed0bc8f9868c72a169",
    "apps/api/app/services/ledger.py": "c13e2697ac0783c6020e53a203c1a35e9818cc8f68f2882b128470765d724460",
    "apps/api/app/services/lexical_index.py": "fe90eefb9f5d58f7201ca9ee6e641eac6ce78160604191481468b643882dba52",
    "apps/api/app/services/provenance.py": "2c7e4052bb96a773c8ca5346a6885e03876a64875e9624235fa71b06e2da9106",
@@ -292,7 +292,7 @@
    "apps/api/app/services/ranking/__init__.py": "d91c6a8760f99946722444c894077782a0f7eeba22052b0db347fa8cafa879c3",
    "apps/api/app/services/ranking/vocabulary.py": "cfccd2d1a87d43a25de748af6c62009a68ae775374827d4dcf1c784ddd51b91e",
    "apps/api/app/services/reading_passages.py": "9217d53dfdca6d060e8390aa979bc2a5578571aa6f34b260b31aba0d43e06b1f",
-   "apps/api/app/services/retention.py": "2bfac532dc0610a1c38f9c389a9f0432337c09174b0571e4b5caba16bf807deb",
+   "apps/api/app/services/retention.py": "e549028692452c3fc58e901ec32eb6f17f9577dd48156a9f3019237e95c67153",
    "apps/api/app/services/retrieval_engine.py": "a34f212ace2c1db3354e43899e2e50b2b43ef5fce39d11098494d5979e456479",
    "apps/api/app/services/retrieval_metrics.py": "58428daac4565b8df6b77bf424442a21ee647a64f19701649cb6751042be603d",
    "apps/api/app/services/retrieval_p1.py": "a15a1431407ba90d04ba7a2c089fee9f3f4d66d6c1a9030a7680cb6194c7cb37",
@@ -355,6 +355,6 @@
    "apps/api/app/services/web_vitals_routes.py": "6fe8d7e7d55b93d0d956f27509f602b5272930c5163322500678f4c1790a263a",
    "scripts/run_v2_fixtures.py": "73d36d76bebc93a4e09227fcd2978e4dce518580af900eecb233cc4887c0590b"
   },
-  "sha256": "1d5b4fd6602f6e9a3b438f22a8ace3dc746bddf963a293b9b0b1d8c2f59f8f07"
+  "sha256": "c4e46d43ba0ba0309181b34d23dabb1f32e17d37f3011c830f406cdd2d7eeb79"
  }
 }
