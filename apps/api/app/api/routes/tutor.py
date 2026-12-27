@@ -82,6 +82,10 @@ def create_tutor_turn(
     claim = turn_idempotency.new_claim(user_id=user.user_id, key_digest=key_digest, request_digest=request_digest, now=now)
     db.add(claim)
     try:
+        # Capture the claim before commit so erasure cannot race an expired row reload (spec 18.8 F13).
+        db.flush()
+        held = TutorTurnIdempotency(id=claim.id, claim_token=claim.claim_token, user_id=user.user_id)
+        db.expunge(claim)
         db.commit()
     except IntegrityError:
         # Another request with this key claimed it first.
@@ -92,10 +96,6 @@ def create_tutor_turn(
             return JSONResponse(status_code=409, content={"detail": "A request with this Idempotency-Key is still being processed."},
                                 headers={"Cache-Control": "no-store"})
         return turn_idempotency.answer_for(winner, request_digest)
-
-    # The claim's identity, read once: the turn's transaction must not reload it (spec 18.8 F13).
-    held = TutorTurnIdempotency(id=claim.id, claim_token=claim.claim_token)
-    db.expunge(claim)
 
     def remember(assistant_response: AssistantChatResponse) -> None:
         body = TutorTurnResponse(**assistant_response.model_dump(), delivery="legacy")

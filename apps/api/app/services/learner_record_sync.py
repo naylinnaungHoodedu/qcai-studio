@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.db_models import LearnerIssuedReplica, LearnerRecord, LearnerRecordOperation, LearnerReplica, QuizAttempt
 from app.core.phase8_settings import ASSESSMENT_LIMIT, ASSESSMENT_WINDOW_MINUTES, MAX_ISSUED_REPLICAS
 from app.schemas import LearnerRecordOperationInput, LearnerRecordRead
@@ -54,6 +55,7 @@ def begin_server_assessment(db: Session, user_id: str, lesson_slug: str, *, atte
 def lock_learner_record(db: Session, user_id: str) -> LearnerRecord:
     """Serialize writers for an existing or first record, until the caller commits."""
     lock_learner_write(db, user_id)
+    lock_local_accounts(db, user_id)
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     db.execute(insert(LearnerRecord).values(user_id=user_id).on_conflict_do_nothing(index_elements=["user_id"]))
     # The same write lock works on both supported databases and leaves the version and timestamp intact.

@@ -11,13 +11,14 @@ from uuid import uuid4
 from fastapi import HTTPException, WebSocket
 from sqlalchemy import select
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.structured_logging import FIELDS
 from app.db_models import ArenaMatchRecord, ArenaProfile
 from app.schemas import ArenaLeaderboardEntry, ArenaProfileRead
-from app.services.learner_record_lock import LearnerWriter, phase8_writes_enabled
-from app.services.public_handles import public_handles
+from app.services.learner_record_lock import LearnerWriter, guard_order, phase8_writes_enabled
+from app.services.public_handles import available_author, public_handles
 from app.services.text_utils import sanitize_user_text
 
 
@@ -351,13 +352,17 @@ class ArenaService:
     def leaderboard(self, limit: int = 12) -> list[ArenaLeaderboardEntry]:
         with SessionLocal() as session:
             profiles = session.scalars(
-                select(ArenaProfile).order_by(ArenaProfile.xp.desc(), ArenaProfile.skill_rating.desc(), ArenaProfile.id.asc())
-            ).all()[:limit]
+                select(ArenaProfile).where(available_author(session, ArenaProfile.player_id))
+                .order_by(ArenaProfile.xp.desc(), ArenaProfile.skill_rating.desc(), ArenaProfile.id.asc())
+                .limit(limit)
+            ).all()
         # Separate session: assigning handles commits, which would expire the profiles above.
         with SessionLocal() as session:
-            handles = public_handles(session, (profile.player_id for profile in profiles))
+            handles = public_handles(session, (profile.player_id for profile in profiles), omit_unavailable=True)
         entries: list[ArenaLeaderboardEntry] = []
         for profile in profiles:
+            if profile.player_id not in handles:
+                continue
             win_rate = round((profile.wins / profile.matches_played) * 100, 1) if profile.matches_played else 0.0
             entries.append(
                 ArenaLeaderboardEntry(
@@ -603,7 +608,7 @@ class ArenaService:
         try:
             profile = self.profile(player_id, create_missing=create_missing)
         except HTTPException as exc:
-            if exc.status_code != 409:
+            if exc.status_code not in (401, 409):
                 raise
             raise _UnavailableArenaPlayer(player_id) from exc
         if profile is None:
@@ -933,9 +938,10 @@ class ArenaService:
         human_players = [player for player in match.players.values() if not player.is_bot]
         with SessionLocal() as session:
             try:
-                for player in sorted(human_players, key=lambda item: item.player_id):
+                for player in sorted(human_players, key=lambda item: guard_order(item.player_id)):
                     if player.writer is not None:
                         player.writer.lock(session)
+                lock_local_accounts(session, *(player.player_id for player in human_players))
             except HTTPException:
                 # A result also names its opponent. Discard the whole result if either credential was erased.
                 return []

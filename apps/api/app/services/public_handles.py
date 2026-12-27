@@ -3,14 +3,14 @@ import re
 import secrets
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.client_identity import is_legacy_auth0_fallback
+from app.services.account_write_fence import LOCAL_ACCOUNT, lock_local_accounts, missing_projection_accounts
+from app.core.client_identity import AUTH0_LEGACY_FALLBACK, is_legacy_auth0_fallback
 from app.core.config import get_settings
-from app.db_models import ArenaProfile, BuilderShare, LearnerWriteGuard, ProjectSubmission, PublicHandle
-from app.services.learner_record_lock import guard_key, lock_learner_write, phase8_writes_enabled
+from app.db_models import ArenaProfile, BuilderShare, LearnerWriteGuard, ProjectSubmission, PublicHandle, UserAccount
+from app.services.learner_record_lock import guard_key, guard_key_expression, guard_order, insert_for, lock_learner_write, phase8_writes_enabled
 
 # Seeded audit personas are fictional and already listed on the public audit-fixtures page.
 PUBLIC_FIXTURE_ID_PATTERN = re.compile(r"fixture-ac-\d{2}", re.IGNORECASE)
@@ -41,9 +41,33 @@ def _lock_projection(db: Session, user_id: str) -> None:
             raise HTTPException(409, "Public learner activity is no longer available.")
 
 
-def public_handles(db: Session, user_ids: Iterable[str], *, retry: bool = True) -> dict[str, str]:
+def available_author(db: Session, owner):
+    """Exclude unavailable authors before pagination, even if they already have a handle."""
+    local = owner.regexp_match(f"^{LOCAL_ACCOUNT.pattern}$")
+    if caller := db.info.get("local_account_id"):
+        local = or_(local, owner == caller)
+    present = ~local | select(UserAccount.user_id).where(UserAccount.user_id == owner).exists()
+    if not phase8_writes_enabled(get_settings()):
+        return present
+    erased = select(LearnerWriteGuard.key_digest).where(
+        LearnerWriteGuard.key_digest == guard_key_expression(db, owner), LearnerWriteGuard.erased.is_(True)
+    ).exists()
+    return present & or_(owner == AUTH0_LEGACY_FALLBACK, func.trim(owner) == "", ~erased)
+
+
+def _assign_handles(db: Session, owners: set[str]) -> dict[str, str]:
+    # Overlapping lists acquire conflicts in one order. Read the stored winners in this transaction.
+    db.execute(insert_for(db)(PublicHandle).values(
+        [{"user_id": owner, "handle": _new_handle()} for owner in sorted(owners)]
+    ).on_conflict_do_nothing(index_elements=[PublicHandle.user_id]))
+    return dict(db.execute(select(PublicHandle.user_id, PublicHandle.handle).where(PublicHandle.user_id.in_(owners))).all())
+
+
+def public_handles(db: Session, user_ids: Iterable[str], *, omit_unavailable: bool = False) -> dict[str, str]:
     """Map internal ids to stable public handles, assigning a random handle on first use."""
     wanted = set(user_ids)
+    caller = db.info.get("local_account_id") or getattr(db.info.get("learner_writer"), "identifier", None)
+    guarded = phase8_writes_enabled(get_settings())
     handles = {user_id: user_id for user_id in wanted if PUBLIC_FIXTURE_ID_PATTERN.fullmatch(user_id)}
     missing = wanted - handles.keys()
     if not missing:
@@ -55,22 +79,33 @@ def public_handles(db: Session, user_ids: Iterable[str], *, retry: bool = True) 
     if not missing:
         return handles
 
-    if phase8_writes_enabled(get_settings()):
-        for user_id in sorted(missing):
-            _lock_projection(db, user_id)
-    created = {user_id: _new_handle() for user_id in sorted(missing)}
-    db.add_all(PublicHandle(user_id=user_id, handle=handle) for user_id, handle in created.items())
-    try:
-        db.commit()
-    except IntegrityError:
-        # A concurrent request assigned a handle first; read the stored ones instead, once.
-        db.rollback()
-        if not retry:
-            raise
-        return public_handles(db, wanted, retry=False)
-    handles.update(created)
+    if guarded:
+        # Match guest claim even if retention removed the last public row since the list read.
+        for user_id in sorted(missing, key=guard_order):
+            try:
+                _lock_projection(db, user_id)
+            except HTTPException as exc:
+                if not omit_unavailable or user_id == caller or exc.status_code not in (401, 409):
+                    raise
+                missing.remove(user_id)
+    if omit_unavailable:
+        # Erasure may have won since the list read. Take account locks after guards.
+        missing -= missing_projection_accounts(db, missing)
+    else:
+        lock_local_accounts(db, *missing, projection=True)
+    if not missing:
+        return handles
+    handles.update(_assign_handles(db, missing))
+    db.commit()
     return handles
 
 
-def public_handle(db: Session, user_id: str) -> str:
-    return public_handles(db, [user_id])[user_id]
+def public_handle(db: Session, user_id: str, *, with_share: bool = False) -> str:
+    if not with_share or PUBLIC_FIXTURE_ID_PATTERN.fullmatch(user_id):
+        return public_handles(db, [user_id])[user_id]
+    # The builder commits the share and its public name together. A competing
+    # allocation wins by user_id, without a rollback of the pending share.
+    if phase8_writes_enabled(get_settings()):
+        _lock_projection(db, user_id)
+    lock_local_accounts(db, user_id, projection=True)
+    return _assign_handles(db, {user_id})[user_id]

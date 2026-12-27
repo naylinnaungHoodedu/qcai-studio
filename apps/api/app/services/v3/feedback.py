@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.structured_logging import FIELDS
 from app.services import v3
 from app.services.v3 import triggers as trig
@@ -39,6 +40,7 @@ def record_flag(db: Session, *, user_id: str, response_id: str, settings: Any, p
         raise v3.V3Off("the flag intake is development-only (DI-97)")
 
     def body() -> tuple[int, bool]:
+        lock_local_accounts(db, user_id)
         if db.get_bind().dialect.name == "postgresql":
             # The scan's lock (released at commit or rollback): exposure_for counts committed draws only (Phase 6 spec 4.7).
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": V3_SCAN_LOCK_KEY})

@@ -6,7 +6,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import event, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -42,8 +42,24 @@ def insert_for(db: Session):
     return sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
 
 
+_GUARD_PREFIX = "qcai-learner-write-v1:"
+
+
 def guard_key(identifier: str) -> str:
-    return sha256(f"qcai-learner-write-v1:{identifier}".encode("utf-8")).hexdigest()
+    return sha256((_GUARD_PREFIX + identifier).encode("utf-8")).hexdigest()
+
+
+def guard_order(identifier: str) -> tuple[bool, str]:
+    """The one order for more than one guard in a transaction: guests first, because a claim locks the guest before the account."""
+    return not identifier.startswith("guest-"), identifier
+
+
+def guard_key_expression(db: Session, identifier):
+    """The same digest inside a list query, without storing a raw id in the guard table."""
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().connection.driver_connection.create_function("learner_guard_key", 1, guard_key, deterministic=True)
+        return func.learner_guard_key(identifier)
+    return func.encode(func.sha256(func.convert_to(_GUARD_PREFIX + identifier, "UTF8")), "hex")
 
 
 def has_write_guard(db: Session, identifier: str) -> bool:

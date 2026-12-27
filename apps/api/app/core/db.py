@@ -416,6 +416,14 @@ class AppSession(Session):
             )
 
 
+@event.listens_for(AppSession, "before_flush")
+def _fence_local_writes(session, context, instances):
+    # Import after Base and the application's mapped classes have been initialized.
+    from app.services.account_write_fence import fence_flush
+
+    fence_flush(session)
+
+
 SessionLocal = sessionmaker(bind=engine, class_=AppSession, autoflush=False, autocommit=False)
 
 

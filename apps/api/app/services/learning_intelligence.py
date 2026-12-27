@@ -253,8 +253,6 @@ def _ensure_profile(db: Session, user_id: str) -> LearnerProfile:
         self_ratings=dict(DEFAULT_SELF_RATINGS),
     )
     db.add(profile)
-    db.commit()
-    db.refresh(profile)
     return profile
 
 
@@ -304,9 +302,10 @@ def update_learner_profile(
         skill_id: max(1, min(5, int(self_ratings.get(skill_id, DEFAULT_SELF_RATINGS[skill_id]))))
         for skill_id in SKILL_LABELS
     }
+    db.flush()
+    result = _profile_read(profile)
     db.commit()
-    db.refresh(profile)
-    return _profile_read(profile)
+    return result
 
 
 def record_learning_pulse(
@@ -329,9 +328,8 @@ def record_learning_pulse(
         blocker=sanitize_user_text(blocker or "") or None,
     )
     db.add(pulse)
-    db.commit()
-    db.refresh(pulse)
-    return LearningPulseRead(
+    db.flush()
+    result = LearningPulseRead(
         id=pulse.id,
         motivation_level=pulse.motivation_level,
         focus_level=pulse.focus_level,
@@ -341,6 +339,8 @@ def record_learning_pulse(
         blocker=pulse.blocker,
         created_at=pulse.created_at,
     )
+    db.commit()
+    return result
 
 
 def _list_recent_pulses(db: Session, user_id: str, limit: int = 6) -> list[LearningPulse]:

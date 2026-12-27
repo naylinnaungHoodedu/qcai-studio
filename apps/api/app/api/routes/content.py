@@ -139,9 +139,8 @@ def create_note(
         anchor_value=sanitize_user_text(payload.anchor_value or "", preserve_newlines=False) or None,
     )
     db.add(record)
-    db.commit()
-    db.refresh(record)
-    return NoteRead(
+    db.flush()
+    result = NoteRead(
         id=record.id,
         body=record.body,
         lesson_slug=record.lesson_slug,
@@ -149,6 +148,8 @@ def create_note(
         anchor_value=record.anchor_value,
         created_at=record.created_at,
     )
+    db.commit()
+    return result
 
 
 @router.post("/quiz-attempts", response_model=QuizAttemptResult)
@@ -226,13 +227,16 @@ def record_quiz_attempt(
                 )
             )
         _, updated_record = apply_learner_record_operations(db, subject, operations)
+    # Save scalar values before commit expires the ORM rows. Deliver feedback only after commit.
+    result = QuizAttemptResult(attempt_id=record.id, score=record.score, feedback=feedback)
+    if durable and sync_enabled:
+        version = updated_record.record_version
     db.commit()
     if durable and sync_enabled:
         record_signal("learner.record.committed")
         logger.info("Learner record updated", extra={FIELDS: {
             "event": "learner.record.updated", "interaction_started_at": started_at.isoformat(),
-            "record_committed_at": datetime.now(UTC).isoformat(), "record_version": updated_record.record_version,
+            "record_committed_at": datetime.now(UTC).isoformat(), "record_version": version,
         }})
-    db.refresh(record)
     # The model answers and rubrics, only after a saved attempt and only for the questions it answered (Phase 4 spec 4.14).
-    return QuizAttemptResult(attempt_id=record.id, score=record.score, feedback=feedback)
+    return result

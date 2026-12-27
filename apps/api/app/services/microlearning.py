@@ -13,7 +13,7 @@ from app.schemas import (
     BuilderSlot,
     BuilderSubmissionResult,
 )
-from app.services.public_handles import public_handle, public_handles
+from app.services.public_handles import available_author, public_handle, public_handles
 from app.services.text_utils import sanitize_user_text
 
 
@@ -467,26 +467,34 @@ def share_builder_map(
         completion_percent=latest_completed.completion_percent,
         map_snapshot=placements or latest_completed.placements,
     )
+    handle = public_handle(db, user_id, with_share=True)
     db.add(share)
-    db.commit()
-    db.refresh(share)
-    return BuilderFeedItem(
+    db.flush()
+    result = BuilderFeedItem(
         id=share.id,
-        public_handle=public_handle(db, share.user_id),
+        public_handle=handle,
         scenario_slug=share.scenario_slug,
         scenario_title=scenario["title"],
         caption=share.caption,
         completion_percent=share.completion_percent,
         created_at=share.created_at,
     )
+    db.commit()
+    return result
 
 
 def list_builder_feed(db: Session, limit: int = 12, offset: int = 0) -> list[BuilderFeedItem]:
-    shares = db.scalars(select(BuilderShare).order_by(BuilderShare.created_at.desc(), BuilderShare.id.desc())).all()
-    page = shares[offset : offset + limit]
-    handles = public_handles(db, (share.user_id for share in page))
+    # Handle assignment may commit. Keep the list values independent of ORM expiry.
+    page = db.execute(
+        select(BuilderShare.__table__).where(available_author(db, BuilderShare.user_id))
+        .order_by(BuilderShare.created_at.desc(), BuilderShare.id.desc())
+        .offset(offset).limit(limit)
+    ).all()
+    handles = public_handles(db, (share.user_id for share in page), omit_unavailable=True)
     items: list[BuilderFeedItem] = []
     for share in page:
+        if share.user_id not in handles:
+            continue
         scenario = _find_scenario(share.scenario_slug)
         items.append(
             BuilderFeedItem(

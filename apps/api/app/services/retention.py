@@ -106,9 +106,14 @@ def run_retention_cleanup(db: Session, now: datetime | None = None) -> dict[str,
     for model in (LearnerClaimAudit, LearnerErasureAudit):
         record(model.__tablename__, db.execute(delete(model).where(model.created_at < audit_cutoff)).rowcount)
     guard_cutoff = now - timedelta(days=phase8_settings.GUARD_RETENTION_DAYS)
-    record("learner_write_guards", db.execute(delete(LearnerWriteGuard).where(
+    # A guard in use waits for the next pass: two of them locked in scan order could deadlock with a public list.
+    # SQLite has one writer and ignores the row lock.
+    unused = select(LearnerWriteGuard.key_digest).where(
         LearnerWriteGuard.last_used_at < guard_cutoff,
-    )).rowcount)
+    ).with_for_update(skip_locked=True)
+    record("learner_write_guards", db.execute(delete(LearnerWriteGuard).where(
+        LearnerWriteGuard.key_digest.in_(unused),
+    ).execution_options(synchronize_session=False)).rowcount)
     record(
         "public_web_vitals",
         db.execute(

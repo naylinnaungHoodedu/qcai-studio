@@ -42,6 +42,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core.client_identity import keyed_digest
 from app.core.structured_logging import FIELDS
 from app.gateway import claude_tutor
@@ -360,6 +361,7 @@ def claim_item(db: Session, item_id: str, *, user_id: str, now: datetime, packag
     lease_s = int(package.v3.lease_s)
 
     def body() -> Lease:
+        lock_local_accounts(db, user_id)
         item = _item(db, item_id, lock=True)
         if item is None:
             raise V3NotFound(item_id)
@@ -418,6 +420,7 @@ def adjudicate(db: Session, item_id: str, request: AdjudicationRequest, *, user_
     appended: dict[str, Any] = {}
 
     def body() -> Adjudicated:
+        lock_local_accounts(db, user_id)
         item = _item(db, item_id, lock=True)
         if item is None:
             raise V3NotFound(item_id)

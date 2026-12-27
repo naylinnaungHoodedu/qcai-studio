@@ -10,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.services.account_write_fence import lock_local_accounts
 from app.core import phase8_settings
 from app.core.config import Settings
 from app.core.config_package import canonical_sha256, get_config_package
@@ -63,6 +64,7 @@ def set_consent(
         updated_at=datetime.now(UTC), source="self-service",
     )
     values = record.model_dump(exclude={"user_id", "consent_class"})
+    lock_local_accounts(db, subject)
     db.execute(insert_for(db)(LearnerConsent).values(user_id=subject, consent_class=kind, **values)
                .on_conflict_do_update(index_elements=["user_id", "consent_class"], set_=values))
     db.add(LearnerConsentChange(
