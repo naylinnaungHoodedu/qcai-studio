@@ -87,6 +87,7 @@ export function QuizPanel({
                     <label className="choice-item" key={choice}>
                       <input
                         aria-describedby={describedBy}
+                        autoComplete="off"
                         checked={answers[question.id] === choice}
                         name={question.id}
                         onChange={() =>
@@ -105,6 +106,7 @@ export function QuizPanel({
                 <textarea
                   aria-describedby={describedBy}
                   aria-label={`Answer for question ${index + 1}: ${question.prompt}`}
+                  autoComplete="off"
                   className="note-input"
                   onChange={(event) =>
                     setAnswers((current) => ({

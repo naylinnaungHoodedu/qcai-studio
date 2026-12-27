@@ -73,7 +73,7 @@ test("no loading boundary sits on a lesson's path, and the shell gives every oth
   const boundary = read("components/route-loading-boundary.tsx");
   assert.match(boundary, /^"use client";/);
   assert.ok(boundary.includes("const key = routeLoadingKey(usePathname());\n  if (key === null) {\n    return children;\n  }"));
-  assert.ok(boundary.includes("<Suspense key={key} fallback={<PageLoadingState />}>\n      {children}\n    </Suspense>"));
+  assert.ok(boundary.includes("<Suspense key={key} fallback={<PageLoadingState />}>\n        {children}\n      </Suspense>"));
 });
 
 test("routeLoadingKey leaves out a lesson's path alone and keys every other page by its top-level folder", () => {
@@ -165,6 +165,13 @@ test("rendered, the shell's boundary hands a waiting lesson to its caller and sh
     assert.ok(errors.every((error) => error === cut), path);
     assert.ok(html.includes(generic), path);
     assert.ok(!html.includes("<i>caller</i>"), path);
+    assert.doesNotMatch(html, /noscript/, path);
+  }
+  // These three read what they show in the open page. The note stands before the part that streams in and stays hidden.
+  for (const path of ["/dashboard", "/projects", "/builder"]) {
+    const { html } = await render(path);
+    assert.match(html, /^<!--\$--><noscript>.*scripts are turned off\. Turn them on.*<\/noscript><!--\$[?!]-->/, path);
+    assert.ok(html.includes(generic), path);
   }
 });
 

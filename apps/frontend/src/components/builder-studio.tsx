@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useMemo, useRef, useState } from "react";
+import { createContext, CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -22,15 +22,16 @@ import {
   isSeededAuditFixtureUserId,
   SEEDED_DEMO_DISCLOSURE,
 } from "@/lib/seeded-demo";
-import { BuilderFeedItem, BuilderProfile, BuilderScenario, BuilderSubmissionResult } from "@/lib/types";
+import { BuilderFeedItem, BuilderScenario, BuilderSubmissionResult } from "@/lib/types";
 
-// null: the server's read failed.
 type BuilderStudioProps = {
-  initialScenarios: BuilderScenario[] | null;
-  initialProfile: BuilderProfile | null;
-  initialFeed: BuilderFeedItem[] | null;
+  // The page's BuilderFeed, or its placeholder.
+  feed: ReactNode;
   pageRead: PageRead;
 };
+
+// The empty feed offers the studio's own check.
+const CheckCircuit = createContext<() => void>(() => undefined);
 
 function toErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -97,7 +98,7 @@ function firstToOpen(scenarios: BuilderScenario[]): string {
 // A map on its way to the API, with the scenario it was made in.
 type SentMap = { scenario: BuilderScenario; map: Record<string, string> };
 
-export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, pageRead }: BuilderStudioProps) {
+export function BuilderStudio({ feed, pageRead }: BuilderStudioProps) {
   const queryClient = useQueryClient();
   // Every change of the board makes a new object, also a reset or a return to the same scenario. So this very object stands
   // for one attempt: an answer belongs to the board on the screen only if it was asked for with the same object.
@@ -112,29 +113,19 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
     "Keyboard help: tab to a concept in the tray and press Enter to arm placement, then tab to a step's Place here button and press Enter or Space to place it.",
   );
 
-  // The page's own read has its own entries (lib/page-read.ts), the same ones for the hero's cards (BuilderMetrics).
+  // The entries of this visit (lib/page-read.ts), the same ones for the hero's cards (BuilderMetrics). No answer comes with the
+  // page: both say what this learner has done.
   const scenariosQuery = useQuery({
     queryKey: ["builder-scenarios", pageRead.id],
     queryFn: fetchBuilderScenarios,
-    initialData: initialScenarios ?? undefined,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const profileQuery = useQuery({
     queryKey: ["builder-profile", pageRead.id],
     queryFn: fetchBuilderProfile,
-    initialData: initialProfile ?? undefined,
-    initialDataUpdatedAt: firstShownAt(pageRead),
-  });
-  const feedQuery = useQuery({
-    queryKey: ["builder-feed", pageRead.id],
-    queryFn: () => fetchBuilderFeed(),
-    initialData: initialFeed ?? undefined,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const scenariosFailed = readFailed(scenariosQuery);
   const profileFailed = readFailed(profileQuery);
-  const feedFailed = readFailed(feedQuery);
   const scenarios = useMemo(() => scenariosQuery.data ?? [], [scenariosQuery.data]);
   // An empty list that could not be read again counts as unknown too: something may have been added since.
   const scenariosUnknown = scenariosFailed && !scenarios.length;
@@ -159,7 +150,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
   const shareCaption =
     captions[activeScenarioSlug] ??
     (canShare ? `Completed ${selectedScenario?.title} with a clean circuit.` : "Built a clean dependency graph under pressure.");
-  // Until the scenarios are known, the workbench says that it loads, as the page's own fallback does.
+  // Until the scenarios are known, the workbench says that it loads.
   const workbenchTitle =
     selectedScenario?.title ??
     (scenariosUnknown
@@ -561,6 +552,9 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
               <div className="panel inset-panel">
                 <p className="eyebrow">Concept tray</p>
                 <div className="builder-node-tray">
+                  {scenariosUnknown ? null : (
+                    <>{scenariosQuery.isLoading ? <ListPlaceholder label="Loading the concepts..." /> : null}</>
+                  )}
                   {availableNodes.map((node) => (
                     <button
                       aria-pressed={selectedNodeId === node.id}
@@ -629,6 +623,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
                 <p className="eyebrow">Share this map</p>
                 <textarea
                   aria-label="Caption for the shared learning map"
+                  autoComplete="off"
                   className="note-input"
                   onChange={(event) => setCaptions((current) => ({ ...current, [activeScenarioSlug]: event.target.value }))}
                   rows={3}
@@ -694,39 +689,7 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
             fictional personas used for seeded examples.
           </p>
           <div className="stack">
-            <ReadNote read={feedQuery} unknown={feedFailed && !feedQuery.data?.length} what="the shared maps" />
-            {feedFailed ? null : (
-              <>{feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}</>
-            )}
-            {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
-              <article className="citation-card" key={item.id}>
-                <strong>{item.scenario_title}</strong>
-                <p className="muted">
-                  {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | <LocalTime value={item.created_at} />
-                </p>
-                {isSeededAuditFixtureUserId(item.public_handle) ? <span className="status-pill">Seeded demo</span> : null}
-                <p>{item.caption}</p>
-              </article>
-            ))}
-            {!feedQuery.isLoading && !feedQuery.data?.length ? (
-              feedFailed ? null : (
-                <article className="empty-state-card">
-                  <strong>No shared maps yet</strong>
-                  <p className="muted">
-                    This deployment has not accumulated community builder activity yet. Solve a circuit and publish the
-                    first shared learning map.
-                  </p>
-                  <div className="button-row">
-                    <button className="primary-button" onClick={checkCircuit} onKeyDown={ignoreHeldKey} type="button">
-                      Check current circuit
-                    </button>
-                    <Link className="secondary-button" href="/account">
-                      Open account options
-                    </Link>
-                  </div>
-                </article>
-              )
-            ) : null}
+            <CheckCircuit value={checkCircuit}>{feed}</CheckCircuit>
           </div>
         </section>
       </div>
@@ -734,22 +697,66 @@ export function BuilderStudio({ initialScenarios, initialProfile, initialFeed, p
   );
 }
 
-type BuilderMetricsProps = Omit<BuilderStudioProps, "initialFeed">;
+// The list of the shared maps. The page puts it into the studio, because its first answer comes with the page. null: the
+// server's read failed.
+export function BuilderFeed({ initialFeed, pageRead }: { initialFeed: BuilderFeedItem[] | null; pageRead: PageRead }) {
+  const checkCircuit = useContext(CheckCircuit);
+  // The page's own read has its own entry (lib/page-read.ts).
+  const feedQuery = useQuery({
+    queryKey: ["builder-feed", pageRead.id],
+    queryFn: () => fetchBuilderFeed(),
+    initialData: initialFeed ?? undefined,
+    initialDataUpdatedAt: firstShownAt(pageRead),
+  });
+  const feedFailed = readFailed(feedQuery);
+  return (
+    <>
+      <ReadNote read={feedQuery} unknown={feedFailed && !feedQuery.data?.length} what="the shared maps" />
+      {feedFailed ? null : (
+        <>{feedQuery.isLoading ? <ListPlaceholder label="Loading shared maps..." /> : null}</>
+      )}
+      {(feedQuery.data ?? []).map((item: BuilderFeedItem) => (
+        <article className="citation-card" key={item.id}>
+          <strong>{item.scenario_title}</strong>
+          <p className="muted">
+            {formatBuilderFeedAuthorLabel(item.public_handle)} | {item.completion_percent}% | <LocalTime value={item.created_at} />
+          </p>
+          {isSeededAuditFixtureUserId(item.public_handle) ? <span className="status-pill">Seeded demo</span> : null}
+          <p>{item.caption}</p>
+        </article>
+      ))}
+      {!feedQuery.isLoading && !feedQuery.data?.length ? (
+        feedFailed ? null : (
+          <article className="empty-state-card">
+            <strong>No shared maps yet</strong>
+            <p className="muted">
+              This deployment has not accumulated community builder activity yet. Solve a circuit and publish the
+              first shared learning map.
+            </p>
+            <div className="button-row">
+              <button className="primary-button" onClick={checkCircuit} onKeyDown={ignoreHeldKey} type="button">
+                Check current circuit
+              </button>
+              <Link className="secondary-button" href="/account">
+                Open account options
+              </Link>
+            </div>
+          </article>
+        )
+      ) : null}
+    </>
+  );
+}
 
-// L81-2: the hero's cards. They stream in apart from the studio, inside the page's own Suspense boundary, and read the
-// studio's own queries, so a scored or shared map updates them as it did when the studio rendered them.
-export function BuilderMetrics({ initialScenarios, initialProfile, pageRead }: BuilderMetricsProps) {
+// L81-2: the hero's cards. They read the studio's own queries, so a scored or shared map updates them too.
+export function BuilderMetrics({ pageRead }: { pageRead: PageRead }) {
   const profileQuery = useQuery({
     queryKey: ["builder-profile", pageRead.id],
     queryFn: fetchBuilderProfile,
-    initialData: initialProfile ?? undefined,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const scenariosQuery = useQuery({
     queryKey: ["builder-scenarios", pageRead.id],
     queryFn: fetchBuilderScenarios,
-    initialData: initialScenarios ?? undefined,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const profile = profileQuery.data;
   const profileFailed = readFailed(profileQuery);
@@ -793,7 +800,7 @@ type BuilderMetricGridProps = {
   progressNote?: string;
 };
 
-// The hero's three cards. Without values they are the page's placeholder: the same cards, "–" for each figure.
+// The hero's three cards. Until the values are here, each figure is "–".
 export function BuilderMetricGrid({
   points = "–",
   streak = "–",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { AUTH_CSRF_COOKIE_NAME, AUTH_TOKEN_COOKIE_NAME, clearAccountCookies, LOCAL_AUTH_SESSION_COOKIE_NAME } from "@/lib/auth";
 import {
   applyGuestSessionToHeaders,
   resolveGuestSessionWithLegacyUpgrade,
@@ -7,7 +8,7 @@ import {
 } from "@/lib/guest-session";
 
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const GUEST_BOOTSTRAP_PREFIXES = ["/account", "/builder", "/dashboard", "/projects", "/lessons"];
+const GUEST_BOOTSTRAP_PREFIXES = ["/account", "/arena", "/builder", "/dashboard", "/projects", "/lessons"];
 const DEFAULT_PRODUCTION_API_ORIGIN = "https://api.qantumlearn.academy";
 const UPSTREAM_API_BASE_URL =
   process.env.API_BASE_URL ||
@@ -77,9 +78,23 @@ function buildContentSecurityPolicy(request: NextRequest, nonce: string): string
   ].join("; ");
 }
 
-function pageRequiresGuestBootstrap(pathname: string): boolean {
-  return GUEST_BOOTSTRAP_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+// Every page that is opened gives the guest's cookie, so its first requests cannot each bring another guest. A browser asks
+// for a page with this type, and for everything else without it. A link to the API is no page.
+function pageRequiresGuestBootstrap(request: NextRequest): boolean {
+  const { pathname } = request.nextUrl;
+  return (
+    ((request.headers.get("accept") ?? "").includes("text/html") && !pathname.startsWith("/api/")) ||
+    GUEST_BOOTSTRAP_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  );
+}
+
+// Each sign-in sets one credential and one readable cookie. With more credentials than readable cookies the API refuses writes,
+// or one readable cookie stands for two learners, so all of them end. The routes under /auth/ set their own cookies.
+function hasUnmatchedCredential(request: NextRequest): boolean {
+  const has = (name: string) => Number(Boolean(request.cookies.get(name)?.value));
+  return (
+    has(LOCAL_AUTH_SESSION_COOKIE_NAME) + has(AUTH_TOKEN_COOKIE_NAME) > has(AUTH_CSRF_COOKIE_NAME) &&
+    !request.nextUrl.pathname.startsWith("/auth/")
   );
 }
 
@@ -89,7 +104,7 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", buildContentSecurityPolicy(request, nonce));
 
-  const session = pageRequiresGuestBootstrap(request.nextUrl.pathname)
+  const session = pageRequiresGuestBootstrap(request)
     ? await resolveGuestSessionWithLegacyUpgrade(request, UPSTREAM_API_BASE_URL)
     : null;
   if (session) {
@@ -108,6 +123,9 @@ export async function proxy(request: NextRequest) {
 
   if (session) {
     setGuestSessionCookies(response, request, session);
+    if (hasUnmatchedCredential(request)) {
+      clearAccountCookies(request, response);
+    }
   }
   return response;
 }

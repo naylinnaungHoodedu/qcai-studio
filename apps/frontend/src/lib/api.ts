@@ -1,4 +1,5 @@
-import { clearTutorSession, type TutorSubmissionPayload } from "./tutor-submission";
+import { accountNamed, answerUnused, changeSession, endIfChanged, hasAccountCookie, nothingSent } from "./session-change";
+import type { TutorSubmissionPayload } from "./tutor-submission";
 import {
   AuthAction,
   AssistantChatResponse,
@@ -41,7 +42,8 @@ import {
 } from "@/lib/types";
 import { normalizeAssistantHistory } from "@/lib/assistant-chat";
 import { ApiError, describeApiError } from "@/lib/api-errors";
-import { AUTH_CSRF_COOKIE_NAME, AUTH_CSRF_HEADER, AUTH_TOKEN_COOKIE_NAME } from "@/lib/auth";
+import { AUTH_CSRF_COOKIE_NAME, AUTH_CSRF_HEADER } from "@/lib/auth";
+import { isFinalStatus, TimedOutError } from "@/lib/unanswered";
 
 const DEFAULT_PRODUCTION_API_BASE_URL = "https://api.qantumlearn.academy";
 const LOCAL_DEV_API_BASE_URL = "http://127.0.0.1:8000";
@@ -53,10 +55,17 @@ const CLIENT_API_BASE_URL = "/api/backend";
 const DEMO_USER_ID = "demo-learner";
 const DEMO_ROLE = "learner";
 const PUBLIC_REVALIDATE_SECONDS = 300;
-// The longest that a page rendered on the server waits for one read of the API, its body included. A cold start of the
-// API must fit the web proxy's 8 s (infra/cloudrun/deployment.md, "Start-up preparation"), so 15 s lets a normal one end.
-// Reads only: a request that changes data is never cut, and a tutor turn (up to 45 s) goes through the proxy route.
-const SERVER_READ_LIMIT_MS = 15000;
+// The longest that a page waits for one read of the API, its body included, on the server and in the browser. A cold start of
+// the API must fit the web proxy's 8 s (infra/cloudrun/deployment.md, "Start-up preparation"), so 15 s lets a normal one end.
+// A request that changes data is never cut, and neither is a tutor turn (up to 45 s). The exception is an account action: the
+// page can be hidden meanwhile, and the action then counts as one that nobody could confirm.
+const ANSWER_LIMIT_MS = 15000;
+// Answers that arrive within this time share one question to the API whose they are.
+const SHARED_CHECK_MS = 10;
+// What was sent is not sent again because the question after it failed. So that question is asked once more after this time.
+const CHECK_AGAIN_MS = 1000;
+// The API does not look at who asks for these, and nobody is shown the answer to an event. Each other answer is a learner's.
+const ANSWERS_ABOUT_NOBODY = /^\/(?:health|search|analytics\/events|arena\/(?:leaderboard|status)|builder\/feed|projects\/catalog)(?:\?|$)/;
 const GUEST_CSRF_COOKIE_NAME = "qcai_guest_csrf";
 const PUBLIC_WEB_VITAL_RETRY_DELAY_MS = 250;
 const ENABLE_DEMO_AUTH =
@@ -122,50 +131,31 @@ function resolveApiBaseUrl(): string {
   return CLIENT_API_BASE_URL;
 }
 
-async function applyServerRequestHeaders(headers: Headers): Promise<void> {
-  if (typeof window !== "undefined") {
-    applyCsrfHeader(headers);
-    return;
-  }
-  try {
-    const { cookies: nextCookies, headers: nextHeaders } = await import("next/headers");
-    const requestHeaders = await nextHeaders();
-    const cookieHeader = requestHeaders.get("cookie");
-    if (cookieHeader && !headers.has("cookie")) {
-      headers.set("cookie", cookieHeader);
-    }
-    const authorization = requestHeaders.get("authorization");
-    if (authorization && !headers.has("authorization")) {
-      headers.set("authorization", authorization);
-    }
-    const requestCookies = await nextCookies();
-    const authToken = requestCookies.get(AUTH_TOKEN_COOKIE_NAME)?.value?.trim();
-    if (authToken && !headers.has("authorization")) {
-      headers.set("authorization", `Bearer ${authToken}`);
-    }
-    const csrfToken =
-      requestCookies.get(AUTH_CSRF_COOKIE_NAME)?.value ||
-      requestCookies.get(GUEST_CSRF_COOKIE_NAME)?.value;
-    if (csrfToken && !headers.has(AUTH_CSRF_HEADER)) {
-      headers.set(AUTH_CSRF_HEADER, csrfToken);
-    }
-  } catch {
-    // Requests made outside a Next request context do not have incoming headers to forward.
-  }
-}
-
 // The read is raced against the limit and gets no signal for it: Next.js does not share a fetch that has a signal between
-// the components of one render (next/dist/server/lib/dedupe-fetch.js). A caller's own signal goes to fetch unchanged. The
-// time-out is a TypeError, as fetch's own network failure is.
-function withServerReadLimit<T>(read: Promise<T>): Promise<T> {
+// the components of one render (next/dist/server/lib/dedupe-fetch.js). A caller's own signal goes to fetch unchanged.
+// late: what the wait ends with. A status that has come before its body stays known.
+type Late = { error: Error };
+function withAnswerLimit<T>(read: (late: Late) => Promise<T>): Promise<T> {
+  const late: Late = {
+    error: new TimedOutError(`The API did not answer within ${ANSWER_LIMIT_MS / 1000} seconds, so the request timed out.`),
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new TypeError(`The API did not answer within ${SERVER_READ_LIMIT_MS / 1000} seconds, so the request timed out.`)),
-      SERVER_READ_LIMIT_MS,
-    );
+    timer = setTimeout(() => reject(late.error), ANSWER_LIMIT_MS);
   });
-  return Promise.race([read, limit]).finally(() => clearTimeout(timer));
+  return Promise.race([read(late), limit]).finally(() => clearTimeout(timer));
+}
+
+let nextCheck: Promise<void> | undefined;
+// Asks who is signed in, always after the answers that wait for it are complete (accountNamed() in session-change.ts).
+function checkAccount(wait = SHARED_CHECK_MS): Promise<void> {
+  nextCheck ??= new Promise<void>((resolve) => setTimeout(resolve, wait)).then(async () => {
+    nextCheck = undefined;
+    if (!endIfChanged()) {
+      await fetchMe();
+    }
+  });
+  return nextCheck;
 }
 
 async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
@@ -177,11 +167,15 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
   const method = (requestOptions.method ?? "GET").toUpperCase();
   const isPublicRequest = cacheMode === "public";
   const isSafeMethod = method === "GET" || method === "HEAD" || method === "OPTIONS";
-  if (!isPublicRequest || !isSafeMethod) {
-    await applyServerRequestHeaders(headers);
-  }
-  if (!isPublicRequest) {
-    applyDemoAuthHeaders(headers);
+  // A page on the server is filled as for nobody, and a request there says nothing of the visitor: the learner of the browser
+  // can change while the page is on its way. What belongs to a learner is read in the open page.
+  if (typeof window !== "undefined") {
+    if (!isPublicRequest || !isSafeMethod) {
+      applyCsrfHeader(headers);
+    }
+    if (!isPublicRequest) {
+      applyDemoAuthHeaders(headers);
+    }
   }
 
   const fetchOptions = {
@@ -198,16 +192,56 @@ async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T>
     fetchOptions.cache = "no-store";
   }
 
-  const request = sendRequest<T>(`${resolveApiBaseUrl()}${path}`, fetchOptions);
-  return typeof window === "undefined" && isSafeMethod ? withServerReadLimit(request) : request;
+  // What the learner of this tab does must not go out under the session of another one. A request without cookies belongs to
+  // nobody.
+  const writes = !isSafeMethod && requestOptions.credentials !== "omit";
+  if (writes && endIfChanged()) {
+    throw nothingSent();
+  }
+  // An account action is what changes the session, so its own answer is used after a change.
+  const isAccountRequest = path.startsWith("/auth/");
+  const writesForLearner = writes && !isAccountRequest;
+  const aboutLearner = (writesForLearner || isSafeMethod) && !isPublicRequest && !ANSWERS_ABOUT_NOBODY.test(path);
+  const request = async (late?: Late): Promise<T> => {
+    const result = await sendRequest<T>(`${resolveApiBaseUrl()}${path}`, fetchOptions, aboutLearner, late);
+    if (aboutLearner && !isAccountRequest && hasAccountCookie()) {
+      const check = checkAccount();
+      // The second check is shared as every check is, so another answer can bring it sooner or wait for it.
+      const again = (error: unknown) => {
+        if (error instanceof ApiError && isFinalStatus(error.status)) throw error;
+        return checkAccount(CHECK_AGAIN_MS);
+      };
+      await (writes ? check.catch(again) : check).catch((error: unknown) => {
+        // What was sent has arrived, so the error of the check must not read as its refusal.
+        throw writes ? new Error("We could not confirm that this worked. Check it before you send it again.") : error;
+      });
+    }
+    return result;
+  };
+  const answer = isSafeMethod || isAccountRequest ? withAnswerLimit(request) : request();
+  // Once the whole answer or its error is here, and before the caller gets it: it may be about the learner before. A public
+  // read is about nobody.
+  return answer.finally(() => {
+    if (endIfChanged() && (writesForLearner || (isSafeMethod && !isPublicRequest))) {
+      throw answerUnused();
+    }
+  });
 }
 
-async function sendRequest<T>(url: string, options: RequestInit): Promise<T> {
+async function sendRequest<T>(url: string, options: RequestInit, aboutLearner: boolean, late?: Late): Promise<T> {
   const response = await fetch(url, options);
-
+  // The body can take long, and the page of the learner before must not stay on the screen until it is here.
+  endIfChanged();
   if (!response.ok) {
+    if (aboutLearner && response.status === 401) {
+      accountNamed(null);
+    }
+    const terminal = response.status === 503 && response.headers.get("X-Tutor-Submission-Status") === "new-submission-required";
     let detail =
       describeApiError(response.status, response.headers, {}) || `API request failed: ${response.status}`;
+    if (late) {
+      late.error = new ApiError(response.status, detail, terminal);
+    }
     try {
       const payload = (await response.json()) as { detail?: unknown; error?: unknown };
       const describedError = describeApiError(response.status, response.headers, payload);
@@ -217,7 +251,6 @@ async function sendRequest<T>(url: string, options: RequestInit): Promise<T> {
     } catch {
       // Keep the status-based fallback when the error body is not JSON.
     }
-    const terminal = response.status === 503 && response.headers.get("X-Tutor-Submission-Status") === "new-submission-required";
     throw new ApiError(response.status, detail, terminal);
   }
 
@@ -293,6 +326,12 @@ export async function askQuestion(
 }
 
 export async function chatWithTeachingAssistant(payload: TutorSubmissionPayload, submissionKey?: string): Promise<AssistantChatResponse> {
+  // The question takes the shown conversation along. A question with a key has just been checked: the key belongs to a learner.
+  if (!submissionKey && hasAccountCookie()) {
+    await checkAccount().catch(() => {
+      throw new Error("We could not check who is signed in, so your question was not sent. You can try again.");
+    });
+  }
   return apiFetch<AssistantChatResponse>("/assistant/chat", {
     method: "POST",
     headers: submissionKey ? { "Idempotency-Key": submissionKey } : undefined,
@@ -364,43 +403,46 @@ export async function searchContent(
   return apiFetch<SearchResult[]>(`/search?${params.toString()}`);
 }
 
+// Who is signed in, only for the browser.
 export async function fetchMe(): Promise<UserProfile> {
-  return apiFetch<UserProfile>("/auth/me");
+  const user = await apiFetch<UserProfile>("/auth/me");
+  if (typeof user?.user_id !== "string" || !user.user_id.trim()) {
+    throw new Error("Your session could not be identified. Refresh and try again.");
+  }
+  accountNamed(user);
+  return user;
+}
+
+// A sign-in and a new account. An answer that names no learner confirms nothing.
+function startSession(path: string, done: "signed-in" | "registered", email: string, password: string): Promise<AuthSession> {
+  return changeSession(async () => {
+    const session = await apiFetch<AuthSession>(path, { method: "POST", body: JSON.stringify({ email, password }) });
+    if (!session?.user?.user_id) {
+      throw new Error("The answer names no learner.");
+    }
+    return session;
+  }, done);
 }
 
 export async function registerAccount(email: string, password: string): Promise<AuthSession> {
-  const result = await apiFetch<AuthSession>("/auth/register", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-  clearTutorSession();
-  return result;
+  return startSession("/auth/register", "registered", email, password);
 }
 
 export async function loginAccount(email: string, password: string): Promise<AuthSession> {
-  const result = await apiFetch<AuthSession>("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-  clearTutorSession();
-  return result;
+  return startSession("/auth/login", "signed-in", email, password);
 }
 
 export async function logoutAccount(): Promise<AuthAction> {
-  const result = await apiFetch<AuthAction>("/auth/logout", {
+  return changeSession(() => apiFetch<AuthAction>("/auth/logout", {
     method: "POST",
-  });
-  clearTutorSession();
-  return result;
+  }), "signed-out");
 }
 
 export async function deleteAccount(password: string): Promise<AuthAction> {
-  const result = await apiFetch<AuthAction>("/auth/account", {
+  return changeSession(() => apiFetch<AuthAction>("/auth/account", {
     method: "DELETE",
     body: JSON.stringify({ password }),
-  });
-  clearTutorSession();
-  return result;
+  }), "deleted");
 }
 
 export async function postAnalyticsEvent(

@@ -8,7 +8,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 
 import StatusPage from "../src/app/status/page";
-import { BuilderStudio } from "../src/components/builder-studio";
+import { BuilderFeed } from "../src/components/builder-studio";
 import { LearningDashboardView } from "../src/components/learning-dashboard";
 import { LocalTime } from "../src/components/local-time";
 
@@ -20,15 +20,15 @@ const FIRST_TEXT = "2026-12-01 23:30 UTC";
 const pageRead = () => ({ id: "read", readAt: 0 });
 const feedback = { summary: "", signal: "stabilize", confidence_label: "medium", recommended_actions: [], suggested_resources: [] };
 
-const PAGES: Array<[name: string, times: number, page: () => ReactElement]> = [
-  ["dashboard", 3, () => createElement(LearningDashboardView, {
-    course: { id: "course", title: "", summary: "", modules: [], source_assets: [] },
-    progress: {
+// What the learner has done is read in the open page, and shows its times only there. The feed comes with the page.
+const PAGES: Array<[name: string, times: number, page: () => ReactElement, answers?: Record<string, unknown>]> = [
+  ["dashboard", 3, () => createElement(LearningDashboardView, { course: { id: "course", title: "", summary: "", modules: [], source_assets: [] }, pageRead: pageRead() }), {
+    "course-progress": {
       user_id: "learner", total_lessons: 0, visited_lessons: 0, completed_lessons: 0, progress_percent: 0, modules: [], lessons: [],
       recent_notes: [{ id: 1, body: "A note.", lesson_slug: "lesson", created_at: AT }],
       recent_quiz_attempts: [{ id: 1, lesson_slug: "lesson", score: 2, created_at: AT }],
     },
-    initialDashboard: {
+    "learning-dashboard": {
       profile: { user_id: "learner", target_role: "Quantum ML Engineer", weekly_goal_hours: 4, preferred_pace: "balanced", self_ratings: {} },
       metrics: {
         progress_percent: 0, motivation_score: 0, focus_score: 0, momentum_score: 0, consistency_score: 0, active_streak_days: 0, weekly_goal_hours: 4,
@@ -37,30 +37,29 @@ const PAGES: Array<[name: string, times: number, page: () => ReactElement]> = [
       activity: [], heatmap: [], module_insights: [], recommendations: [], coach_feedback: feedback,
       pulses: [{ id: 1, motivation_level: 4, focus_level: 3, energy_level: 3, session_minutes: 30, created_at: AT }],
     },
-    initialPath: { target_role: "", pace_mode: "balanced", adaptation_summary: "", steps: [] },
-    initialGapReport: { target_role: "", role_summary: "", readiness_percent: 0, strengths: [], gaps: [], recommendations: [] },
+  }],
+  ["builder", 1, () => createElement(BuilderFeed, {
     pageRead: pageRead(),
-  })],
-  ["builder", 1, () => createElement(BuilderStudio, {
-    initialScenarios: [], initialProfile: null, pageRead: pageRead(),
     initialFeed: [{ id: 1, public_handle: "handle-1", scenario_slug: "one", scenario_title: "A map", caption: "", completion_percent: 100, created_at: AT }],
   })],
 ];
 
 // The first markup, with a zone and a format of its own for every call.
-function firstMarkup(t: TestContext, page: () => ReactElement, local: string) {
+function firstMarkup(t: TestContext, page: () => ReactElement, local: string, answers: Record<string, unknown> = {}) {
   const mocked = t.mock.method(Date.prototype, "toLocaleString", () => local);
   try {
-    return renderToString(createElement(QueryClientProvider, { client: new QueryClient() }, page()));
+    const client = new QueryClient();
+    for (const [name, answer] of Object.entries(answers)) client.setQueryData([name, "read"], answer);
+    return renderToString(createElement(QueryClientProvider, { client }, page()));
   } finally {
     mocked.mock.restore();
   }
 }
 
-for (const [name, times, page] of PAGES) {
+for (const [name, times, page, answers] of PAGES) {
   test(`the first markup of the ${name} is the same in every time zone and format`, (t) => {
-    const server = firstMarkup(t, page, "01/12/2026, 11:30:00 pm");
-    assert.equal(server, firstMarkup(t, page, "12/1/2026, 6:30:00 PM"));
+    const server = firstMarkup(t, page, "01/12/2026, 11:30:00 pm", answers);
+    assert.equal(server, firstMarkup(t, page, "12/1/2026, 6:30:00 PM", answers));
     assert.equal(server.split(`<time dateTime="${AT}">${FIRST_TEXT}</time>`).length - 1, times);
   });
 }

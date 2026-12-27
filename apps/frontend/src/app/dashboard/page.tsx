@@ -2,16 +2,9 @@ import type { Metadata } from "next";
 
 import { LearningDashboardView } from "@/components/learning-dashboard";
 import { PageErrorState } from "@/components/page-state";
-import {
-  fetchAdaptivePath,
-  fetchCourseOverview,
-  fetchCourseProgress,
-  fetchLearningDashboard,
-  fetchSkillGapReport,
-} from "@/lib/api";
+import { fetchCourseOverview } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
 import { newPageRead } from "@/lib/page-read";
-import { CourseProgress, LearningDashboard } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
@@ -22,52 +15,18 @@ export const metadata: Metadata = buildPageMetadata({
   index: false,
 });
 
-const PRIVATE_LEARNER_LABEL = "private-learner";
-
-function sanitizeProgressPayload(progress: CourseProgress): CourseProgress {
-  return {
-    ...progress,
-    user_id: PRIVATE_LEARNER_LABEL,
-  };
-}
-
-function sanitizeDashboardPayload(dashboard: LearningDashboard): LearningDashboard {
-  return {
-    ...dashboard,
-    profile: {
-      ...dashboard.profile,
-      user_id: PRIVATE_LEARNER_LABEL,
-    },
-  };
-}
-
+// Only the course comes with the page. The open page reads what belongs to the learner (LearningDashboardView).
 export default async function DashboardPage() {
-  const data = await Promise.all([
-    fetchCourseOverview(),
-    fetchCourseProgress(),
-    fetchLearningDashboard(),
-    fetchAdaptivePath(),
-    fetchSkillGapReport(),
-  ]).catch(() => null);
+  const course = await fetchCourseOverview().catch(() => null);
 
-  if (!data) {
+  if (!course) {
     return (
       <PageErrorState
         title="The dashboard could not be loaded"
-        detail="One or more learner intelligence endpoints failed, so the analytics workspace is in a safe fallback state."
+        detail="The course overview could not be read, so the analytics workspace is in a safe fallback state."
       />
     );
   }
-  const [course, progress, dashboard, adaptivePath, gapReport] = data;
 
-  return (
-    <LearningDashboardView
-      course={course}
-      progress={sanitizeProgressPayload(progress)}
-      initialDashboard={sanitizeDashboardPayload(dashboard)}
-      initialPath={adaptivePath}
-      initialGapReport={gapReport}
-      pageRead={newPageRead()}
-    />
-  );
+  return <LearningDashboardView course={course} pageRead={newPageRead()} />;
 }

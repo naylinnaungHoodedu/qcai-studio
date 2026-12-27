@@ -14,7 +14,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantCitationList } from "../src/components/citation-lists";
 import { QAPanel } from "../src/components/qa-panel";
 import { TeachingAssistantChat } from "../src/components/teaching-assistant-chat";
-import { beginSubmission, submissionOwner, TUTOR_SESSION_CHANGED } from "../src/lib/tutor-submission";
+import { beginSubmission, submissionOwner, TUTOR_SESSION_CHANGED, TUTOR_SUBMISSION_STORAGE_KEY } from "../src/lib/tutor-submission";
+import { newDocument, siteModule } from "./new-document";
 
 // Sources of a saved answer: a reopened tutor conversation, a retried tutor answer and the Q&A history show what the
 // API stored, under the API's numbers. The real components run on the installed React. No browser DOM library is
@@ -123,6 +124,7 @@ async function mount(t: TestContext, element: ReactElement, answers: Answers, se
   const window: Record<string, unknown> = {
     addEventListener: (name: string, run: () => void) => void listeners.push([name, run]),
     removeEventListener: (name: string, run: () => void) => void listeners.splice(listeners.findIndex((item) => item[0] === name && item[1] === run), 1),
+    dispatchEvent: (event: Event) => listeners.filter((item) => item[0] === event.type).forEach((item) => item[1]()),
     HTMLIFrameElement: class {}, sessionStorage,
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   };
@@ -561,6 +563,41 @@ test("a conversation that arrives after a session change is not shown", async (t
   await chat.settle();
   assert.doesNotMatch(chat.text(), /Old/);
   assert.equal(bubbles(chat).length, 1);
+});
+
+test("a tutor question whose owner is worked out only after a session change leaves nothing in the tab or the chat", async (t) => {
+  for (const step of ["sending", "opening"]) {
+    await t.test(step, async (inner) => {
+      // A document of its own, because it ends here.
+      newDocument();
+      const { TeachingAssistantChat } = siteModule<typeof import("../src/components/teaching-assistant-chat")>("components/teaching-assistant-chat");
+      const { endIfChanged } = siteModule<typeof import("../src/lib/session-change")>("lib/session-change");
+      const storage = tabStorage();
+      let sent = 0;
+      const chat = await mount(inner, createElement(TeachingAssistantChat), (path) => {
+        if (path === "/assistant/chat") sent += 1;
+        return ({ "/assistant/threads": [], "/health": { tutor_submission_keys: "uuidv7" }, "/auth/me": { user_id: "u-1", auth_provider: "guest" } } as Record<string, unknown>)[path] ?? {};
+      }, storage);
+      const own = await submissionOwner({ user_id: "u-1", auth_provider: "guest" });
+      const digest = slow();
+      inner.mock.method(crypto.subtle, "digest", () => digest.answer);
+      if (step === "opening") beginSubmission(storage, own, { message: "Question of anna" });
+      await openChat(chat);
+      if (step === "sending") await ask(chat, "Question of anna");
+      Object.assign(window, { location: { pathname: "/lessons/l1" } });
+      await act(async () => { document.cookie = "qcai_auth_csrf=ben"; endIfChanged(); });
+      // The next learner of the tab has a question of their own by now.
+      storage.setItem(TUTOR_SUBMISSION_STORAGE_KEY, "of ben");
+      digest.release(Uint8Array.from(own.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16)).buffer);
+      await chat.settle();
+      assert.equal(storage.getItem(TUTOR_SUBMISSION_STORAGE_KEY), "of ben");
+      assert.equal(sent, 0);
+      assert.equal(bubbles(chat).length, 1);
+      assert.doesNotMatch(chat.text(), /anna|session changed/);
+      const [composer] = chat.all((node) => node.nodeName === "TEXTAREA");
+      assert.equal((composer as unknown as Record<string, { value: string }>)[Object.keys(composer).find((name) => name.startsWith("__reactProps$")) ?? ""].value, "");
+    });
+  }
 });
 
 test("a chat that is opened again after an answer does not read the conversation out", async (t) => {

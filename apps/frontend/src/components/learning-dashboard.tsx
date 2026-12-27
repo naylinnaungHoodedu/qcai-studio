@@ -1,32 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { CSSProperties, FormEvent, useState } from "react";
 
 import { actionError, ignoreHeldKey, LiveStatus, ReadFailure, useKeptFocus, useSingleRun } from "@/components/live-status";
 import { LocalTime } from "@/components/local-time";
+import { ListPlaceholder } from "@/components/page-state";
 import { ReadWaiting } from "@/components/read-waiting";
 import {
   createLearningCheckIn,
   fetchAdaptivePath,
+  fetchCourseProgress,
   fetchLearningDashboard,
   fetchSkillGapReport,
   requestRealtimeFeedback,
   updateLearnerProfile,
 } from "@/lib/api";
 import { hasNewerEntries, keepNewerEntries } from "@/lib/newer-entries";
-import { firstShownAt, PageRead } from "@/lib/page-read";
-import {
-  AdaptivePath,
-  CourseOverview,
-  CourseProgress,
-  LearnerProfile,
-  LearningDashboard,
-  ModuleProgress,
-  RealtimeFeedback,
-  SkillGapReport,
-} from "@/lib/types";
+import { PageRead } from "@/lib/page-read";
+import { CourseOverview, LearnerProfile, RealtimeFeedback } from "@/lib/types";
 
 
 const ROLE_OPTIONS = [
@@ -60,10 +53,6 @@ const SKILL_HELP: Record<string, string> = {
 
 type LearningDashboardProps = {
   course: CourseOverview;
-  progress: CourseProgress;
-  initialDashboard: LearningDashboard;
-  initialPath: AdaptivePath;
-  initialGapReport: SkillGapReport;
   pageRead: PageRead;
 };
 
@@ -76,20 +65,19 @@ const EMPTY_CHECK_IN = {
   blocker: "",
 };
 
-function moduleProgressMap(progress: CourseProgress): Map<string, ModuleProgress> {
-  return new Map(progress.modules.map((item) => [item.module_slug, item]));
+// Stands for a part of the page that has no answer yet. The hero says that the read of all these parts failed, and has the
+// button for it.
+function NoAnswer({ query, what }: { query: Pick<UseQueryResult, "errorUpdateCount" | "isLoading">; what: string }) {
+  if (query.errorUpdateCount > 0) {
+    return <p className="muted">{`Could not load ${what}. You can try again at the top of this page.`}</p>;
+  }
+  return query.isLoading ? <ListPlaceholder label={`Loading ${what}...`} /> : null;
 }
 
-export function LearningDashboardView({
-  course,
-  progress,
-  initialDashboard,
-  initialPath,
-  initialGapReport,
-  pageRead,
-}: LearningDashboardProps) {
+export function LearningDashboardView({ course, pageRead }: LearningDashboardProps) {
   const queryClient = useQueryClient();
-  const [profileForm, setProfileForm] = useState(initialDashboard.profile);
+  // null until the learner's own profile is here. What is typed later stays, also when it is read again.
+  const [profileForm, setProfileForm] = useState<LearnerProfile | null>(null);
   const [checkIn, setCheckIn] = useState(EMPTY_CHECK_IN);
   const [coachPrompt, setCoachPrompt] = useState("");
   const [coachResult, setCoachResult] = useState<RealtimeFeedback | null>(null);
@@ -97,24 +85,24 @@ export function LearningDashboardView({
   const [pathHeading, rememberPathFocus] = useKeptFocus<HTMLHeadingElement>();
   const [gapHeading, rememberGapFocus] = useKeptFocus<HTMLHeadingElement>();
 
-  // The page's own read has its own entries (lib/page-read.ts).
+  const [evidenceHeading, rememberEvidenceFocus] = useKeptFocus<HTMLHeadingElement>();
+
+  // The entries of this visit (lib/page-read.ts). Only the course comes with the page.
+  const progressQuery = useQuery({
+    queryKey: ["course-progress", pageRead.id],
+    queryFn: fetchCourseProgress,
+  });
   const dashboardQuery = useQuery({
     queryKey: ["learning-dashboard", pageRead.id],
     queryFn: fetchLearningDashboard,
-    initialData: initialDashboard,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const pathQuery = useQuery({
     queryKey: ["adaptive-path", pageRead.id],
     queryFn: fetchAdaptivePath,
-    initialData: initialPath,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const gapQuery = useQuery({
     queryKey: ["skill-gap", pageRead.id],
     queryFn: fetchSkillGapReport,
-    initialData: initialGapReport,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const saveProfileMutation = useMutation({
@@ -127,10 +115,10 @@ export function LearningDashboardView({
         self_ratings: form.self_ratings,
       }),
     onSuccess: (saved, sent) => {
-      setProfileForm((current) => ({
+      setProfileForm((current) => current && {
         ...keepNewerEntries(current, sent, saved),
         self_ratings: keepNewerEntries(current.self_ratings, sent.self_ratings, saved.self_ratings),
-      }));
+      });
       void queryClient.invalidateQueries({ queryKey: ["learning-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["adaptive-path"] });
       void queryClient.invalidateQueries({ queryKey: ["skill-gap"] });
@@ -160,13 +148,24 @@ export function LearningDashboardView({
   const dashboard = dashboardQuery.data;
   const adaptivePath = pathQuery.data;
   const gapReport = gapQuery.data;
-  const modulesBySlug = moduleProgressMap(progress);
-  const liveCoach = coachResult ?? dashboard.coach_feedback;
-  const needsSelfRatingBaseline = Object.values(profileForm.self_ratings).every((value) => value === 2);
+  const progress = progressQuery.data;
+  const metrics = dashboard?.metrics;
+  const modulesBySlug = new Map(progress?.modules.map((item) => [item.module_slug, item]));
+  const liveCoach = coachResult ?? dashboard?.coach_feedback;
+  if (!profileForm && dashboard) {
+    setProfileForm(dashboard.profile);
+  }
+  const needsSelfRatingBaseline = profileForm && Object.values(profileForm.self_ratings).every((value) => value === 2);
+
+  function changeProfile(entries: Partial<LearnerProfile>) {
+    setProfileForm((current) => current && { ...current, ...entries });
+  }
 
   function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveProfile(profileForm);
+    if (profileForm) {
+      saveProfile(profileForm);
+    }
   }
 
   function handleCheckInSubmit(event: FormEvent<HTMLFormElement>) {
@@ -200,60 +199,66 @@ export function LearningDashboardView({
         <div className="analytics-metric-grid">
           <article className="metric-card emphasis-card">
             <span className="eyebrow">Progress</span>
-            <strong>{dashboard.metrics.progress_percent}%</strong>
-            <p>{dashboard.metrics.completed_lessons} lessons completed across the QC+AI course.</p>
+            <strong>{metrics?.progress_percent ?? "–"}%</strong>
+            <p>{metrics?.completed_lessons ?? "–"} lessons completed across the QC+AI course.</p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Motivation</span>
             <strong>
-              {dashboard.metrics.motivation_score}
+              {metrics?.motivation_score ?? "–"}
               <span className="metric-scale"> / 100</span>
             </strong>
             <p>
-              {dashboard.pulses.length
-                ? "Worked out from your recent check-ins."
-                : "A default value until your first check-in."}
+              {!dashboard
+                ? "Follows your check-ins after the first one."
+                : dashboard.pulses.length
+                  ? "Worked out from your recent check-ins."
+                  : "A default value until your first check-in."}
             </p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Focus</span>
             <strong>
-              {dashboard.metrics.focus_score}
+              {metrics?.focus_score ?? "–"}
               <span className="metric-scale"> / 100</span>
             </strong>
-            <p>{dashboard.metrics.active_streak_days} active days in the current streak.</p>
+            <p>{metrics?.active_streak_days ?? "–"} active days in the current streak.</p>
           </article>
           <article className="metric-card">
             <span className="eyebrow">Goal pacing</span>
-            <strong>{dashboard.metrics.weekly_goal_progress_percent}%</strong>
-            <p>{dashboard.metrics.weekly_goal_hours} planned hours this week.</p>
+            <strong>{metrics?.weekly_goal_progress_percent ?? "–"}%</strong>
+            <p>{metrics?.weekly_goal_hours ?? "–"} planned hours this week.</p>
           </article>
         </div>
         <ReadFailure
           query={dashboardQuery}
           remember={rememberProgressFocus}
-          text="Your progress could not be refreshed. The last known numbers are shown."
+          text={
+            dashboard
+              ? "Your progress could not be refreshed. The last known numbers are shown."
+              : "Your progress could not be loaded."
+          }
         />
         <ReadWaiting query={dashboardQuery} what="your progress" />
       </section>
 
-      {needsSelfRatingBaseline ? (
-        <section className="panel onboarding-banner">
-          <div className="panel-header">
-            <div>
-              <p className="eyebrow">Onboarding</p>
-              <h2>Set your skill baseline</h2>
-            </div>
-            <a className="secondary-button inline-action" href="#profile-tuning">
-              Open self-ratings
-            </a>
+      {/* Always here and of about the same size, because a panel that comes or goes with the answer moves the page. */}
+      <section className="panel onboarding-banner">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">Onboarding</p>
+            <h2>{needsSelfRatingBaseline ? "Set your skill baseline" : "Your skill baseline"}</h2>
           </div>
-          <p>
-            Your adaptive path and skill-gap analysis are still leaning on default self-ratings. Set a sharper baseline
-            so the recommendations and role-fit model track your actual starting point.
-          </p>
-        </section>
-      ) : null}
+          <a className="secondary-button inline-action" href="#profile-tuning">
+            Open self-ratings
+          </a>
+        </div>
+        <p>
+          {needsSelfRatingBaseline
+            ? "Your adaptive path and skill-gap analysis are still leaning on default self-ratings. Set a sharper baseline so the recommendations and role-fit model track your actual starting point."
+            : "Your adaptive path and skill-gap analysis start from the self-ratings in your profile settings. Change them when your skills change, so the recommendations and role-fit model stay true."}
+        </p>
+      </section>
 
       <div className="insight-grid">
         <section className="panel">
@@ -262,10 +267,11 @@ export function LearningDashboardView({
               <p className="eyebrow">Analytics dashboard</p>
               <h2>Progress, focus, and motivation trends</h2>
             </div>
-            <span className="score-pill">Consistency {dashboard.metrics.consistency_score} / 100</span>
+            <span className="score-pill">Consistency {metrics?.consistency_score ?? "–"} / 100</span>
           </div>
           <div className="analytics-band">
-            {dashboard.activity.map((point) => (
+            {dashboard ? null : <NoAnswer query={dashboardQuery} what="your activity" />}
+            {dashboard?.activity.map((point) => (
               <div className="activity-bar-card" key={point.date}>
                 <div className="activity-bar-track">
                   <span style={{ height: `${Math.max(14, point.events * 14)}px` }} />
@@ -282,8 +288,12 @@ export function LearningDashboardView({
             &ldquo;Mastery&rdquo; estimates how solid each module looks from your notes, quizzes, and practice. A
             &ldquo;fragile&rdquo; label just means it is worth another pass before you build on it.
           </p>
-          <div className="stack">
-            {dashboard.module_insights.map((insight) => (
+          {/* One card for each module of the course: their space is kept until they are here. */}
+          <div
+            className="stack module-insights"
+            style={dashboardQuery.isLoading ? ({ "--cards-ahead": course.modules.length } as CSSProperties) : undefined}
+          >
+            {dashboard?.module_insights.map((insight) => (
               <article className="insight-card" key={insight.module_slug}>
                 <div className="panel-header">
                   <div>
@@ -305,7 +315,7 @@ export function LearningDashboardView({
               </div>
             </div>
             <div aria-label="Learning events for each day" className="heatmap-grid" role="list">
-              {dashboard.heatmap.map((point) => {
+              {dashboard?.heatmap.map((point) => {
                 const day = `${point.date}: ${point.events} learning ${point.events === 1 ? "event" : "events"}${point.goal_minutes ? `, ${point.goal_minutes} focus minutes` : ""}`;
                 return (
                   <div className={`heatmap-cell intensity-${point.intensity}`} key={point.date} role="listitem" title={day}>
@@ -325,6 +335,7 @@ export function LearningDashboardView({
             </div>
           </div>
           <form
+            autoComplete="off"
             className="stack"
             onChange={() => {
               if (checkInMutation.isSuccess) {
@@ -415,10 +426,11 @@ export function LearningDashboardView({
             </LiveStatus>
           </form>
           <div className="stack">
-            {dashboardQuery.isError || dashboardQuery.isPaused ? (
+            {dashboard ? null : <NoAnswer query={dashboardQuery} what="your check-ins" />}
+            {dashboard && (dashboardQuery.isError || dashboardQuery.isPaused) ? (
               <p className="muted">This list could not be refreshed. Your newest check-in may be missing.</p>
             ) : null}
-            {dashboard.pulses.map((pulse) => (
+            {dashboard?.pulses.map((pulse) => (
               <article className="note-card" key={pulse.id}>
                 <strong>
                   Focus {pulse.focus_level}/5, motivation {pulse.motivation_level}/5, energy {pulse.energy_level}/5
@@ -443,17 +455,22 @@ export function LearningDashboardView({
                 Your next steps
               </h2>
             </div>
-            <span className="status-pill in_progress">{adaptivePath.pace_mode}</span>
+            <span className="status-pill in_progress">{adaptivePath?.pace_mode ?? "..."}</span>
           </div>
-          <p className="muted">{adaptivePath.adaptation_summary}</p>
+          {adaptivePath ? <p className="muted">{adaptivePath.adaptation_summary}</p> : null}
           <div className="stack">
             <ReadFailure
               query={pathQuery}
               remember={rememberPathFocus}
-              text="Your next steps could not be refreshed. The last ones are shown."
+              text={
+                adaptivePath
+                  ? "Your next steps could not be refreshed. The last ones are shown."
+                  : "Your next steps could not be loaded."
+              }
             />
             <ReadWaiting query={pathQuery} what="your next steps" />
-            {adaptivePath.steps.map((step) => (
+            {pathQuery.isLoading ? <ListPlaceholder label="Loading your next steps..." /> : null}
+            {adaptivePath?.steps.map((step) => (
               <article className="path-step-card" key={step.step_number}>
                 <div className="panel-header">
                   <div>
@@ -485,6 +502,7 @@ export function LearningDashboardView({
           </div>
           <p className="muted">Fixed rules write this feedback. No AI model reads your text here.</p>
           <form
+            autoComplete="off"
             className="stack"
             onChange={() => {
               if (coachMutation.isSuccess) {
@@ -515,32 +533,38 @@ export function LearningDashboardView({
                 ? actionError(coachMutation.error, "Feedback could not be loaded. You can try again.")
                 : null}
           </LiveStatus>
-          <article className="insight-card">
-            <span className="eyebrow">{liveCoach.signal}</span>
-            {/* The API's confidence_label follows the text's length or the skill gap. Nothing measures a confidence, so
-                none is shown. */}
-            <h3>Suggested next steps</h3>
-            <p>{liveCoach.summary}</p>
-            <ul className="goal-list">
-              {liveCoach.recommended_actions.map((action) => (
-                <li key={action}>{action}</li>
-              ))}
-            </ul>
-          </article>
-          <div className="stack">
-            {liveCoach.suggested_resources.map((resource) => (
-              <article className="citation-card" key={`${resource.href}-${resource.title}`}>
-                <strong>{resource.title}</strong>
-                <p className="muted">
-                  {resource.reason} | {resource.urgency}
-                </p>
-                <p>{resource.summary}</p>
-                <Link className="secondary-button inline-action" href={resource.href}>
-                  Open recommendation
-                </Link>
+          {liveCoach ? (
+            <>
+              <article className="insight-card">
+                <span className="eyebrow">{liveCoach.signal}</span>
+                {/* The API's confidence_label follows the text's length or the skill gap. Nothing measures a confidence, so
+                    none is shown. */}
+                <h3>Suggested next steps</h3>
+                <p>{liveCoach.summary}</p>
+                <ul className="goal-list">
+                  {liveCoach.recommended_actions.map((action) => (
+                    <li key={action}>{action}</li>
+                  ))}
+                </ul>
               </article>
-            ))}
-          </div>
+              <div className="stack">
+                {liveCoach.suggested_resources.map((resource) => (
+                  <article className="citation-card" key={`${resource.href}-${resource.title}`}>
+                    <strong>{resource.title}</strong>
+                    <p className="muted">
+                      {resource.reason} | {resource.urgency}
+                    </p>
+                    <p>{resource.summary}</p>
+                    <Link className="secondary-button inline-action" href={resource.href}>
+                      Open recommendation
+                    </Link>
+                  </article>
+                ))}
+              </div>
+            </>
+          ) : (
+            <NoAnswer query={dashboardQuery} what="your feedback" />
+          )}
         </section>
       </div>
 
@@ -553,17 +577,22 @@ export function LearningDashboardView({
                 Role-fit readiness
               </h2>
             </div>
-            <span className="score-pill">{gapReport.readiness_percent}% ready</span>
+            <span className="score-pill">{gapReport?.readiness_percent ?? "–"}% ready</span>
           </div>
-          <p className="muted">{gapReport.role_summary}</p>
+          {gapReport ? <p className="muted">{gapReport.role_summary}</p> : null}
           <div className="stack">
             <ReadFailure
               query={gapQuery}
               remember={rememberGapFocus}
-              text="This report could not be refreshed. The last one is shown."
+              text={
+                gapReport
+                  ? "This report could not be refreshed. The last one is shown."
+                  : "This report could not be loaded."
+              }
             />
             <ReadWaiting query={gapQuery} what="this report" />
-            {gapReport.gaps.map((gap) => (
+            {gapQuery.isLoading ? <ListPlaceholder label="Loading this report..." /> : null}
+            {gapReport?.gaps.map((gap) => (
               <article className="skill-gap-card" key={gap.skill_id}>
                 <div className="panel-header">
                   <div>
@@ -597,95 +626,94 @@ export function LearningDashboardView({
               <h2>Update role targets and pacing</h2>
             </div>
           </div>
-          <form
-            className="stack"
-            onChange={() => {
-              if (saveProfileMutation.isSuccess) {
-                saveProfileMutation.reset();
-              }
-            }}
-            onKeyDown={ignoreHeldKey}
-            onSubmit={handleProfileSubmit}
-          >
-            <label>
-              Target role
-              <select
-                value={profileForm.target_role}
-                onChange={(event) => setProfileForm((current) => ({ ...current, target_role: event.target.value }))}
-              >
-                {ROLE_OPTIONS.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Preferred pace
-              <select
-                value={profileForm.preferred_pace}
-                onChange={(event) => setProfileForm((current) => ({ ...current, preferred_pace: event.target.value }))}
-              >
-                {PACE_OPTIONS.map((pace) => (
-                  <option key={pace} value={pace}>
-                    {pace}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Weekly goal hours
-              <input
-                type="number"
-                min={1}
-                max={40}
-                value={profileForm.weekly_goal_hours}
-                onChange={(event) =>
-                  setProfileForm((current) => ({ ...current, weekly_goal_hours: Number(event.target.value) }))
+          {profileForm ? (
+            <form
+              autoComplete="off"
+              className="stack"
+              onChange={() => {
+                if (saveProfileMutation.isSuccess) {
+                  saveProfileMutation.reset();
                 }
-              />
-            </label>
-            <div className="analytics-form-grid">
-              {SKILL_LABELS.map((skill) => (
-                <label key={skill.id}>
-                  <span title={SKILL_HELP[skill.id]}>{skill.label}</span>
-                  <input
-                    type="range"
-                    min={1}
-                    max={5}
-                    value={profileForm.self_ratings[skill.id] ?? 2}
-                    onChange={(event) =>
-                      setProfileForm((current) => ({
-                        ...current,
-                        self_ratings: {
-                          ...current.self_ratings,
-                          [skill.id]: Number(event.target.value),
-                        },
-                      }))
-                    }
-                  />
-                  <span className="muted">{SKILL_HELP[skill.id]}</span>
-                </label>
-              ))}
-            </div>
-            <button className="primary-button" aria-disabled={saveProfileMutation.isPending} type="submit">
-              {saveProfileMutation.isPending ? "Saving..." : "Save profile"}
-            </button>
-            <LiveStatus>
-              {saveProfileMutation.isSuccess
-                ? hasNewerEntries(profileForm, saveProfileMutation.data)
-                  ? "Your profile was saved as you sent it. The entries that you changed since then are not saved yet."
-                  : "Profile saved."
-                : saveProfileMutation.isError
-                  ? actionError(
-                      saveProfileMutation.error,
-                      "Your profile may not be saved. Your entries are still here, so you can try again.",
-                    )
-                  : null}
-            </LiveStatus>
-          </form>
+              }}
+              onKeyDown={ignoreHeldKey}
+              onSubmit={handleProfileSubmit}
+            >
+              <label>
+                Target role
+                <select
+                  value={profileForm.target_role}
+                  onChange={(event) => changeProfile({ target_role: event.target.value })}
+                >
+                  {ROLE_OPTIONS.map((role) => (
+                    <option key={role} value={role}>
+                      {role}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Preferred pace
+                <select
+                  value={profileForm.preferred_pace}
+                  onChange={(event) => changeProfile({ preferred_pace: event.target.value })}
+                >
+                  {PACE_OPTIONS.map((pace) => (
+                    <option key={pace} value={pace}>
+                      {pace}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Weekly goal hours
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={profileForm.weekly_goal_hours}
+                  onChange={(event) => changeProfile({ weekly_goal_hours: Number(event.target.value) })}
+                />
+              </label>
+              <div className="analytics-form-grid">
+                {SKILL_LABELS.map((skill) => (
+                  <label key={skill.id}>
+                    <span title={SKILL_HELP[skill.id]}>{skill.label}</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={5}
+                      value={profileForm.self_ratings[skill.id] ?? 2}
+                      onChange={(event) =>
+                        changeProfile({
+                          self_ratings: { ...profileForm.self_ratings, [skill.id]: Number(event.target.value) },
+                        })
+                      }
+                    />
+                    <span className="muted">{SKILL_HELP[skill.id]}</span>
+                  </label>
+                ))}
+              </div>
+              <button className="primary-button" aria-disabled={saveProfileMutation.isPending} type="submit">
+                {saveProfileMutation.isPending ? "Saving..." : "Save profile"}
+              </button>
+              <LiveStatus>
+                {saveProfileMutation.isSuccess
+                  ? hasNewerEntries(profileForm, saveProfileMutation.data)
+                    ? "Your profile was saved as you sent it. The entries that you changed since then are not saved yet."
+                    : "Profile saved."
+                  : saveProfileMutation.isError
+                    ? actionError(
+                        saveProfileMutation.error,
+                        "Your profile may not be saved. Your entries are still here, so you can try again.",
+                      )
+                    : null}
+              </LiveStatus>
+            </form>
+          ) : (
+            <NoAnswer query={dashboardQuery} what="your profile settings" />
+          )}
           <div className="stack">
-            {gapReport.recommendations.map((recommendation) => (
+            {gapReport?.recommendations.map((recommendation) => (
               <article className="citation-card" key={`${recommendation.href}-${recommendation.title}`}>
                 <strong>{recommendation.title}</strong>
                 <p className="muted">{recommendation.reason}</p>
@@ -721,6 +749,7 @@ export function LearningDashboardView({
                         {moduleProgress.status.replace("_", " ")} | {moduleProgress.progress_percent}% progress
                       </p>
                     ) : null}
+                    {progress ? null : <p className="muted">–% progress</p>}
                     {moduleProgress?.status === "completed" ? (
                       <p className="muted">Module complete. Update your skill ratings to sharpen the adaptive path.</p>
                     ) : null}
@@ -745,11 +774,24 @@ export function LearningDashboardView({
           <div className="panel-header">
             <div>
               <p className="eyebrow">Evidence trail</p>
-              <h2>Recent notes and quiz history</h2>
+              <h2 ref={evidenceHeading} tabIndex={-1}>
+                Recent notes and quiz history
+              </h2>
             </div>
           </div>
           <div className="stack">
-            {progress.recent_notes.map((note) => (
+            <ReadFailure
+              query={progressQuery}
+              remember={rememberEvidenceFocus}
+              text={
+                progress
+                  ? "Your module states, notes and quiz history could not be refreshed. The last known ones are shown."
+                  : "Your module states, notes and quiz history could not be loaded."
+              }
+            />
+            <ReadWaiting query={progressQuery} what="your module states, notes and quiz history" />
+            {progressQuery.isLoading ? <ListPlaceholder label="Loading your notes and quiz history..." /> : null}
+            {progress?.recent_notes.map((note) => (
               <article className="note-card" key={note.id}>
                 <p>{note.body}</p>
                 <span className="muted">
@@ -757,7 +799,7 @@ export function LearningDashboardView({
                 </span>
               </article>
             ))}
-            {progress.recent_quiz_attempts.map((attempt) => (
+            {progress?.recent_quiz_attempts.map((attempt) => (
               <article className="citation-card" key={attempt.id}>
                 <strong>{attempt.lesson_slug}</strong>
                 <p className="muted">

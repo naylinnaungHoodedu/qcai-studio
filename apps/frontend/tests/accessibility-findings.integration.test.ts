@@ -27,8 +27,12 @@ const COMPONENTS = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .map((path) => path.replace(/\\/g, "/"))
   .filter((path) => path.endsWith(".tsx"));
 
-const markupOf = (node: ReactNode) =>
-  renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, node));
+// answers: what the open page has read, by the query's name.
+const markupOf = (node: ReactNode, answers: Record<string, unknown> = {}) => {
+  const client = new QueryClient();
+  for (const [name, answer] of Object.entries(answers)) client.setQueryDefaults([name], { initialData: answer });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
+};
 const textOf = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 test("every wide table sits in a named region that the keyboard can scroll", () => {
@@ -91,9 +95,8 @@ test("a builder slot's name has one full stop after each part", () => {
     slots: [slot("1", "Capture the raw problem state."), slot("2", "Read the state")],
     unlocked: true, completed: false, best_completion_percent: 0,
   };
-  const markup = markupOf(
-    createElement(BuilderStudio, { initialScenarios: [scenario], initialProfile: null, initialFeed: [], pageRead: newPageRead() }),
-  );
+  const pageRead = newPageRead();
+  const markup = markupOf(createElement(BuilderStudio, { feed: null, pageRead }), { "builder-scenarios": [scenario] });
   assert.deepEqual([...markup.matchAll(/ aria-label="(Step [^"]*)"/g)].map((match) => match[1]), [
     "Step 1. Capture the raw problem state. Drop a concept here.",
     "Step 2. Read the state. Drop a concept here.",

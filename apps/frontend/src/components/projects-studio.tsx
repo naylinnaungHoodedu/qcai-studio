@@ -13,16 +13,16 @@ import {
   requestRealtimeFeedback,
   submitPeerReview,
 } from "@/lib/api";
+import { ReadFailure, useKeptFocus } from "@/components/live-status";
 import { ListPlaceholder } from "@/components/page-state";
+import { ReadWaiting } from "@/components/read-waiting";
 import { firstShownAt, PageRead } from "@/lib/page-read";
 import { formatProjectAuthorLabel, SEEDED_DEMO_DISCLOSURE } from "@/lib/seeded-demo";
-import { ProjectBrief, ProjectSubmission, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
+import { ProjectBrief, RealtimeFeedback, ReviewQueueItem } from "@/lib/types";
 
 
 type ProjectsStudioProps = {
   initialCatalog: ProjectBrief[];
-  initialSubmissions: ProjectSubmission[];
-  initialQueue: ReviewQueueItem[];
   pageRead: PageRead;
 };
 
@@ -42,7 +42,7 @@ function buildInitialReviewDraft(item: ReviewQueueItem): ReviewDraft {
   };
 }
 
-export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueue, pageRead }: ProjectsStudioProps) {
+export function ProjectsStudio({ initialCatalog, pageRead }: ProjectsStudioProps) {
   const queryClient = useQueryClient();
   const [selectedProjectSlug, setSelectedProjectSlug] = useState(initialCatalog[0]?.slug ?? "");
   const [submission, setSubmission] = useState({
@@ -58,7 +58,10 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewForms, setReviewForms] = useState<Record<number, ReviewDraft>>({});
 
-  // The page's own read has its own entries (lib/page-read.ts).
+  const [submissionsHeading, rememberSubmissionsFocus] = useKeptFocus<HTMLHeadingElement>();
+  const [queueHeading, rememberQueueFocus] = useKeptFocus<HTMLHeadingElement>();
+
+  // The entries of this visit (lib/page-read.ts). Only the catalog comes with the page.
   const catalogQuery = useQuery({
     queryKey: ["project-catalog", pageRead.id],
     queryFn: fetchProjectCatalog,
@@ -68,14 +71,10 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
   const submissionsQuery = useQuery({
     queryKey: ["project-submissions", pageRead.id],
     queryFn: () => fetchMyProjectSubmissions(),
-    initialData: initialSubmissions,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
   const queueQuery = useQuery({
     queryKey: ["project-review-queue", pageRead.id],
     queryFn: () => fetchProjectReviewQueue(),
-    initialData: initialQueue,
-    initialDataUpdatedAt: firstShownAt(pageRead),
   });
 
   const selectedProject = (catalogQuery.data ?? []).find((project) => project.slug === selectedProjectSlug) ?? catalogQuery.data?.[0];
@@ -228,7 +227,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           </article>
           <article className="metric-card">
             <span className="eyebrow">Peer queue</span>
-            <strong>{queueQuery.data?.length ?? 0}</strong>
+            <strong>{queueQuery.data?.length ?? "–"}</strong>
             <p>Review work from other learners and seeded audit fixtures to strengthen evaluation instincts.</p>
           </article>
           <article className="metric-card">
@@ -297,7 +296,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   </article>
                 ))}
               </div>
-              <form className="stack" onSubmit={handleSubmission}>
+              <form autoComplete="off" className="stack" onSubmit={handleSubmission}>
                 <input
                   aria-label="Submission title"
                   value={submission.title}
@@ -396,10 +395,22 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <div className="panel-header">
             <div>
               <p className="eyebrow">My assignments</p>
-              <h2>Submitted evidence</h2>
+              <h2 ref={submissionsHeading} tabIndex={-1}>
+                Submitted evidence
+              </h2>
             </div>
           </div>
           <div className="stack">
+            <ReadFailure
+              query={submissionsQuery}
+              remember={rememberSubmissionsFocus}
+              text={
+                submissionsQuery.data
+                  ? "Your submissions could not be refreshed. The last known list is shown."
+                  : "Your submissions could not be loaded."
+              }
+            />
+            <ReadWaiting query={submissionsQuery} what="your submissions" />
             {submissionsQuery.isLoading ? <ListPlaceholder label="Loading your submissions..." /> : null}
             {(submissionsQuery.data ?? []).map((item) => (
               <article className="project-submission-card" key={item.id}>
@@ -438,7 +449,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                 ) : null}
               </article>
             ))}
-            {submissionsQuery.data?.length === 0 ? (
+            {submissionsQuery.data?.length === 0 && !submissionsQuery.isError && submissionsQuery.fetchStatus === "idle" ? (
               <p className="muted">No project submissions yet. Submit one to create applied evidence for your skill graph.</p>
             ) : null}
           </div>
@@ -448,10 +459,22 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
           <div className="panel-header">
             <div>
               <p className="eyebrow">Peer review</p>
-              <h2>Review queue</h2>
+              <h2 ref={queueHeading} tabIndex={-1}>
+                Review queue
+              </h2>
             </div>
           </div>
           <div className="stack">
+            <ReadFailure
+              query={queueQuery}
+              remember={rememberQueueFocus}
+              text={
+                queueQuery.data
+                  ? "The review queue could not be refreshed. The last known list is shown."
+                  : "The review queue could not be loaded."
+              }
+            />
+            <ReadWaiting query={queueQuery} what="the review queue" />
             {queueQuery.isLoading ? <ListPlaceholder label="Loading the review queue..." /> : null}
             {(queueQuery.data ?? []).map((item) => {
               const reviewDraft = reviewDraftFor(item);
@@ -490,6 +513,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
                   </div>
                   <textarea
                     aria-label="Peer review feedback"
+                    autoComplete="off"
                     className="note-input"
                     rows={4}
                     value={reviewDraft.feedback}
@@ -521,7 +545,7 @@ export function ProjectsStudio({ initialCatalog, initialSubmissions, initialQueu
             {retractMutation.isError ? (
               <p className="muted">{toErrorMessage(retractMutation.error, "Could not retract the submission.")}</p>
             ) : null}
-            {queueQuery.data?.length === 0 ? (
+            {queueQuery.data?.length === 0 && !queueQuery.isError && queueQuery.fetchStatus === "idle" ? (
               <p className="muted">No peer submissions are waiting for review yet.</p>
             ) : null}
           </div>

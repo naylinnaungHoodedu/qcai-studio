@@ -1,12 +1,13 @@
-// One read of a page's data by the server, for one visit.
+// One visit of a page, and the server's read of its public data.
 //
 // The query cache outlives a visit, and initial data never replaces an answer that it holds. So a query that starts from
 // the page's own read has its own entry, [name, pageRead.id], and gives firstShownAt(pageRead) as the time of that data
 // (initialDataUpdatedAt). A new visit then shows what the server has just read, not an older answer. A mutation
-// invalidates by the name alone, which covers the entry of every visit.
+// invalidates by the name alone, which covers the entry of every visit. What belongs to the learner is read only in the open
+// page. Its entries have the id too, so a new visit never starts with an older answer.
 export type PageRead = { id: string; readAt: number };
 
-// Called by a page on the server, once its reads are done.
+// Called once by a page on the server.
 export function newPageRead(): PageRead {
   return { id: crypto.randomUUID(), readAt: Date.now() };
 }

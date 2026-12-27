@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import {
+  AUTH_CSRF_COOKIE_NAME,
   AUTH_RETURN_TO_COOKIE_NAME,
   AUTH_STATE_COOKIE_NAME,
   AUTH_TOKEN_COOKIE_NAME,
   AUTH_VERIFIER_COOKIE_NAME,
+  LOCAL_AUTH_SESSION_COOKIE_NAME,
   getAuth0Settings,
   isAuth0Configured,
   resolveAppOrigin,
@@ -71,6 +73,7 @@ export async function GET(request: NextRequest) {
   }
 
   const secure = isSecureCookieRequest(request);
+  const maxAge = payload.expires_in ?? 3600;
   const redirectUrl = new URL(returnTo, appOrigin);
   redirectUrl.searchParams.set("auth", "signed-in");
   const response = NextResponse.redirect(redirectUrl);
@@ -81,8 +84,19 @@ export async function GET(request: NextRequest) {
     sameSite: "lax",
     secure,
     path: "/",
-    maxAge: payload.expires_in ?? 3600,
+    maxAge,
   });
+  // A new value that the pages can read, as after a sign-in here: every open tab sees that the session has changed. The API
+  // does not look at it beside a bearer token. It takes the place of the local session's value, so that session ends.
+  response.cookies.set({
+    name: AUTH_CSRF_COOKIE_NAME,
+    value: crypto.randomUUID(),
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge,
+  });
+  response.cookies.set({ name: LOCAL_AUTH_SESSION_COOKIE_NAME, value: "", path: "/", maxAge: 0 });
   clearEphemeralCookies(response);
   return response;
 }

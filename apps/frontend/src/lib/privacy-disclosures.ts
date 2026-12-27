@@ -89,14 +89,14 @@ export const COOKIE_INVENTORY = [
     purpose: "Server-signed guest token that keeps a guest learner on the same study path across lessons, builder, dashboard, and project surfaces.",
     lifetime: "365 days",
     necessary: "Strictly necessary",
-    setWhen: "Set when a visitor opens a guest-supported study surface that needs continuity.",
+    setWhen: "Set when a visitor opens a page of this site.",
   },
   {
     name: "qcai_guest_csrf",
     purpose: "Protects guest-side mutations against cross-site request forgery; derived from, and only valid with, the guest token.",
     lifetime: "365 days",
     necessary: "Strictly necessary",
-    setWhen: "Set alongside the guest continuity cookie when guest mutation protection is needed.",
+    setWhen: "Set alongside the guest continuity cookie.",
   },
   {
     name: "qcai_session_token",
@@ -107,10 +107,10 @@ export const COOKIE_INVENTORY = [
   },
   {
     name: "qcai_auth_csrf",
-    purpose: "Protects authenticated account mutations such as logout and delete-account.",
+    purpose: "Protects authenticated account mutations such as logout and delete-account. Its random value also lets an open page notice that the session has changed.",
     lifetime: "30 days maximum",
     necessary: "Strictly necessary",
-    setWhen: "Set alongside the local-account session cookie after sign-in.",
+    setWhen: "Set alongside the local-account session cookie after sign-in, or alongside the access token of a federated sign-in where that is enabled.",
   },
   {
     name: "qcai_auth_token",
@@ -145,7 +145,7 @@ export const COOKIE_INVENTORY = [
     purpose: "Legacy unsigned guest identifier, replaced by qcai_guest_token.",
     lifetime: "Deleted on the next visit",
     necessary: "Strictly necessary",
-    setWhen: "No longer set; an existing one is deleted when the browser next opens a guest study surface.",
+    setWhen: "No longer set; an existing one is deleted when the browser next opens a page of this site.",
   },
 ] as const;
 
@@ -154,7 +154,7 @@ export const BROWSER_STORAGE_INVENTORY = [
     key: "qcai-tutor-pending-submission",
     purpose: "Recovers one pending AI tutor request after a reload. It holds the question, thread and lesson context, bounded chat history, a random submission key and a fingerprint of the current account or guest session.",
     storedWhere: "This tab's session storage",
-    setWhen: "Saved on a deliberate protected send. Cleared after success, discard, local account change, tab closure, or the next access after the 24-hour retry window.",
+    setWhen: "Saved on a deliberate protected send. Cleared after success, discard, a change of account or guest session, tab closure, or the next access after the 24-hour retry window.",
   },
   {
     key: "qcai-theme",
@@ -170,9 +170,21 @@ export const BROWSER_STORAGE_INVENTORY = [
   },
   {
     key: "qcai-arena-player-name",
-    purpose: "The Arena handle typed into the Arena page.",
+    purpose: "The Arena handle that an earlier version of the Arena page kept in this browser.",
     storedWhere: "This browser's local storage",
-    setWhen: "Set when an Arena handle is entered.",
+    setWhen: "No longer set; an existing one is deleted when the Arena page next opens.",
+  },
+  {
+    key: "qcai-session-changed-at",
+    purpose: "The time of the last sign-in, sign-out, new account or deleted account in this browser, with a random number. Other open pages of this site use it to notice the change and load again.",
+    storedWhere: "This browser's local storage",
+    setWhen: "Set when one of these actions has changed the session, or may have changed it. It holds the time and the random number only, and stays until the next one or until the browser's site data is cleared.",
+  },
+  {
+    key: "qcai-account-outcome",
+    purpose: "What the last sign-in, sign-out, new account or deletion on the Account page came to, as one word from a fixed list. The page shows it once after it has loaded again.",
+    storedWhere: "This tab's session storage",
+    setWhen: "Set right before that load, and deleted by the next page of this site that opens in the tab. It holds no name, address or password.",
   },
   {
     key: "qcai-learner-record-replica",

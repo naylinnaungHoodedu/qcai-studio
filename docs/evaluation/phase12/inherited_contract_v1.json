@@ -431,6 +431,19 @@
       "the phone chat walk fails a non-modal panel, a live page behind it, a Tab that leaves it, and an element left inert": "c36c90ae44d156d0993439e8bac2915238d1a7bb3ac871cd77a882b8cfa165ac",
       "the walk presses no key on another control before the opened chat has moved focus to its message field": null
     },
+    "apps/frontend/tests/auth-and-proxy.integration.test.ts": {
+      "a local sign-in or sign-out ends an external session that began meanwhile, and no other answer does": null,
+      "a page that is opened brings the guest cookie, whatever page it is, and what is no page brings none": null,
+      "a page that is opened with a sign-in that has no readable cookie of its own ends it, and nothing else does": null,
+      "an answer of the API that says nothing about storing it is private and not stored, and what the API says stays": null,
+      "auth callback route sets a new readable account cookie each time and ends a local session": null,
+      "frontend ready route retries one transient timeout before returning ready": "8b333853b8fa1a3b5a5344b4c4ebbf47c3487f29093cf0097f240e00bd206a19",
+      "module setup": "2d48ec5fb2cf4acf20f236994b5777e51708d88427b70ad07340198ef2708a9c",
+      "proxy also bootstraps guest cookies for the arena, whose two first reads would each make a guest": null,
+      "the end of an account's cookies clears all of them with the attributes they were set with, and leaves the guest's": null,
+      "the end of an account's cookies is refused without its readable cookie, with another one, from another site and as a link": null,
+      "the end of an account's cookies works at each address of the site, also behind a server that ends the encryption": null
+    },
     "apps/frontend/tests/chat-panel.integration.test.ts": {
       "the send button keeps at least 44 by 44 pixels at every width, and the text field takes the rest": null
     },
@@ -450,7 +463,17 @@
       "the panel's links, labels and focus ring keep their contrast on the chat bubble in both themes": "b0ae83d59462bfb15e43baba3aa5f493cb93a86252f9749afa25cf8bf36a6663"
     },
     "apps/frontend/tests/layout-stability.integration.test.ts": {
-      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29"
+      "each client-filled list keeps a placeholder's space while its query has no data, never beside an empty state": "811c60e033bfcfae5c86bf4ee34abba6ce2be53f865a16efbb2a9f43de1acc9a",
+      "module setup": "886dd9088814b4f64a831d7dbd50c2a47fcb7fad862d038bd90d4a930e4232c0",
+      "no backdrop filter and no blended page overlay, and the sticky header is near-opaque in both themes": "f075e9bc00d6b4c7f259a52f9d59dfae3ae70d6c80d9bf7b254ad3183d71f08f",
+      "the account page waits for no API: it reads nothing, and its LCP element is its own markup in no boundary (L81-2)": null,
+      "the builder's hero cards read the studio's own queries, and before the values the cards are the same (L81-2)": null,
+      "the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)": "b66801bd7f9955bccdf9c88a9f10f66a6a98c156b1f07d6db99bd4731b69be29",
+      "the modules page has a loading state shaped like its first block, and every other route but the lessons the generic one": "40c929de8961ee95f652cbf824910a29effa04f084093d668f8c19232e0d08f4"
+    },
+    "apps/frontend/tests/lesson-first-response.integration.test.ts": {
+      "no loading boundary sits on a lesson's path, and the shell gives every other page one keyed by its top-level folder": "926564f5b2e8c3d4358081c7e86b571dede7ecb9dedc82cc8d2f482542214e20",
+      "rendered, the shell's boundary hands a waiting lesson to its caller and shows any other waiting page's loading state": "fa7e2e6817434a4d2b58dbf29deb612980b6b8d313ec0e54573e4d7915358d38"
     },
     "apps/frontend/tests/public-discovery.integration.test.ts": {
       "public routes advertise revalidation-friendly cache headers": "e44019e96a7a3967ad982d535f48e90e85397ca68a21a021123e0d247359c107"

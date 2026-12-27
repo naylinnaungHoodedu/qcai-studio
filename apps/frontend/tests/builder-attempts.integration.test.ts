@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 
-import { BuilderStudio } from "../src/components/builder-studio";
+import { BuilderFeed, BuilderStudio } from "../src/components/builder-studio";
 import type { BuilderScenario, BuilderSubmissionResult } from "../src/lib/types";
 
 // What the builder shows and sends belongs to the scenario on the screen and to the board as it is now, in every order of
@@ -121,7 +121,7 @@ async function open(t: TestContext, ...start: BuilderScenario[]) {
     const path = new URL(url, "http://localhost").pathname.replace("/api/backend", "");
     if ((options.method ?? "GET") === "GET") {
       if (api.down && path.endsWith("/scenarios")) return Response.json({ detail: "Not now." }, { status: 503 });
-      return Response.json(path.endsWith("/scenarios") ? api.scenarios : path.endsWith("/feed") ? [] : { badges: [] });
+      return Response.json(path.endsWith("/scenarios") ? api.scenarios : path.endsWith("/feed") ? [] : { user_id: "learner", badges: [] });
     }
     return new Promise<Response>((release) => {
       sent.push({ path, body: JSON.parse(String(options.body)), answer: async (reply) => { release(reply); await settle(); } });
@@ -129,7 +129,8 @@ async function open(t: TestContext, ...start: BuilderScenario[]) {
   });
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity, retry: false }, mutations: { gcTime: Infinity } } });
   const root = createRoot(container as unknown as Element);
-  const studio = createElement(BuilderStudio, { initialScenarios: null, initialProfile: null, initialFeed: null, pageRead: { id: crypto.randomUUID(), readAt: 0 } });
+  const pageRead = { id: crypto.randomUUID(), readAt: 0 };
+  const studio = createElement(BuilderStudio, { feed: createElement(BuilderFeed, { initialFeed: null, pageRead }), pageRead });
   await act(async () => { root.render(createElement(QueryClientProvider, { client }, studio)); });
   await settle();
   t.after(async () => {
@@ -316,6 +317,10 @@ test("quick presses send one check and one map, and the next press after the ans
   await page.press(/^Check circuit$/);
   assert.equal(page.sent.length, 4);
   assert.deepEqual(page.sent[3].body, { scenario_slug: "a", placements: MAP });
+  // The button in the empty list of shared maps, which comes with the page, does the same.
+  await page.sent[3].answer(result("a"));
+  await page.press(/^Check current circuit$/);
+  assert.deepEqual([page.sent.length, page.sent[4]?.body], [5, { scenario_slug: "a", placements: MAP }]);
 });
 
 test("a caption stays with its scenario, and an answer does not replace the learner's words", async (t) => {

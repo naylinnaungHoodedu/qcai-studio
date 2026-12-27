@@ -8,6 +8,9 @@ import { PageLoadingState } from "@/components/page-state";
 // R81-03 (P2-12-D-47; Codex's D-47 navigation recheck of 2026-12-14): a lesson's path, the one page with no loading state.
 const LESSON_PATH = /^\/lessons\/[^/]+\/?$/;
 
+// What these pages show of the learner is read by their scripts.
+const NEEDS_SCRIPTS = ["/dashboard", "/projects", "/builder"];
+
 // The key of the loading boundary for a path, or null for a lesson: a lesson renders in one go, so nothing is sent
 // before its status and heading are known. Any other path is keyed by its top-level folder, as Next keyed the boundary
 // of app/loading.tsx by the root's child segment.
@@ -25,8 +28,18 @@ export function RouteLoadingBoundary({ children }: { children: ReactNode }) {
     return children;
   }
   return (
-    <Suspense key={key} fallback={<PageLoadingState />}>
-      {children}
-    </Suspense>
+    <>
+      {/* Beside the page, because a page that streams in stays hidden without scripts. */}
+      {NEEDS_SCRIPTS.includes(key) ? (
+        <noscript>
+          <div className="error-banner">
+            <p>This page cannot load your own data, because scripts are turned off. Turn them on, then load the page again.</p>
+          </div>
+        </noscript>
+      ) : null}
+      <Suspense key={key} fallback={<PageLoadingState />}>
+        {children}
+      </Suspense>
+    </>
   );
 }

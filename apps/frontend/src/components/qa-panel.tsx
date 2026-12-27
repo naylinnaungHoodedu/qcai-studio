@@ -87,7 +87,7 @@ export function QAPanel({
           </button>
         ))}
       </div>
-      <form className="stack" onSubmit={submit}>
+      <form autoComplete="off" className="stack" onSubmit={submit}>
         <textarea
           aria-label="Question for this lesson"
           className="note-input"

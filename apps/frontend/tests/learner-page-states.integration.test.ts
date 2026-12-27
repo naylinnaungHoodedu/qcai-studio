@@ -13,8 +13,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { LearningDashboardView } from "../src/components/learning-dashboard";
 import { ignoreHeldKey } from "../src/components/live-status";
 import { NotesPanel } from "../src/components/notes-panel";
+import { ProjectsStudio } from "../src/components/projects-studio";
+import { newDocument, siteModule } from "./new-document";
 
-// What the dashboard and the lesson notes say while they load, save and fail. The
+// What the dashboard, the lesson notes and the account page say while they load, save and fail. The
 // real components run with their effects, queries and mutations on the installed React. No browser DOM library is
 // installed, so the few DOM operations that React needs are below. As in Chrome, focus falls back to the body when the
 // focused control is disabled or leaves the page.
@@ -104,13 +106,17 @@ function fakeDocument() {
 type Request = { method: string; path: string; body: Record<string, unknown> };
 type Answer = Response | Promise<Response>;
 
-async function open(t: TestContext, page: ReactNode, api: (request: Request) => Answer, refresh: () => void = () => undefined) {
+async function open(t: TestContext, page: ReactNode | (() => ReactNode), api: (request: Request) => Answer, pathname = "/", first?: (request: Request) => Answer) {
   const { document, container } = fakeDocument();
   const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const events = new EventTarget();
   const globals = {
     window: globalThis, self: globalThis, document, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true,
-    localStorage: storage, sessionStorage: storage, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
-    location: { href: "http://localhost/", origin: "http://localhost", protocol: "http:", pathname: "/" },
+    localStorage: storage, sessionStorage: storage,
+    addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
+    location: { href: "http://localhost/", origin: "http://localhost", protocol: "http:", pathname },
+    // An open channel to other tabs would keep the test's process alive.
+    navigator: { onLine: true }, BroadcastChannel: undefined,
   };
   const earlier = Object.keys(globals).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   for (const [name, value] of Object.entries(globals)) {
@@ -119,21 +125,29 @@ async function open(t: TestContext, page: ReactNode, api: (request: Request) => 
   const sent: Request[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname.replace("/api/backend", "");
+    // A later read asks as well who that is. The account page's tests give their own answer.
+    if (path === "/auth/me" && pathname === "/") return json({ user_id: "learner" });
     const request = { method: options.method ?? "GET", path, body: options.body ? JSON.parse(String(options.body)) : {} };
     sent.push(request);
-    return api(request);
+    return (first ?? api)(request);
   });
   // The site repeats a failed read three times first; here the first failure counts.
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity, retry: false } } });
   const root = createRoot(container as unknown as Element);
-  const router = { refresh } as unknown as ComponentProps<typeof AppRouterContext.Provider>["value"];
+  const router = {} as unknown as ComponentProps<typeof AppRouterContext.Provider>["value"];
   const settle = () => act(async () => { for (let turn = 0; turn < 6; turn += 1) await pause(1); });
   const isLive = ({ attributes }: FakeNode) =>
     attributes["aria-live"] === "polite" && (attributes["aria-atomic"] === "true" || attributes.role === "status");
   // The live regions of the first paint: a screen reader announces only a text that arrives in a region it knows.
   await act(async () => {
-    root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(QueryClientProvider, { client }, page)));
+    root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(QueryClientProvider, { client }, typeof page === "function" ? page() : page)));
   });
+  if (first) {
+    // The page has its first answers before the test begins.
+    await settle();
+    first = undefined;
+    sent.length = 0;
+  }
   const known = container.all().filter(isLive);
   const places = known.map((node) => node.attributes.class);
   const saidAtFirst = known.map((node) => node.textContent).join("");
@@ -195,7 +209,7 @@ async function open(t: TestContext, page: ReactNode, api: (request: Request) => 
     root.render(createElement(AppRouterContext.Provider, { key, value: router }, createElement(QueryClientProvider, { client }, shown)));
   });
   // The page again, as from the browser's history after a long time: the same props, and of the cache only what has no limit.
-  const showAgain = async (view = page) => {
+  const showAgain = async (view = page as ReactNode) => {
     await render(null, "none");
     client.getQueryCache().clear();
     for (const mutation of client.getMutationCache().getAll()) {
@@ -209,6 +223,7 @@ async function open(t: TestContext, page: ReactNode, api: (request: Request) => 
     change, client, find, openSamePage, press, sent, settle, saidAtFirst, showAgain,
     has: (text: string) => container.all().some((node) => node.nodeType === 1 && node.textContent === text),
     text: () => container.textContent,
+    value: (node: FakeNode) => String((propsOf(node) as Record<string, unknown>).value),
     said: () => {
       // A region that leaves or joins the layout switches off the browser's scroll anchoring, and the page jumps.
       assert.deepEqual(known.map((node) => node.attributes.class), places);
@@ -261,18 +276,29 @@ const DASHBOARD = {
   })),
   coach_feedback: { summary: "", signal: "stabilize", confidence_label: "medium", recommended_actions: [], suggested_resources: [] },
 };
+const PROGRESS = {
+  user_id: "learner", total_lessons: 12, visited_lessons: 1, completed_lessons: 1, progress_percent: 8, lessons: [],
+  modules: [{ module_slug: "m1", status: "in_progress", progress_percent: 50 }],
+  recent_notes: [{ id: 1, lesson_slug: "lesson", body: "A kept note.", created_at: "2026-12-01T12:00:00Z" }],
+  recent_quiz_attempts: [{ id: 1, lesson_slug: "lesson", score: 2, created_at: "2026-12-01T12:00:00Z" }],
+};
 const PATH = { target_role: "", pace_mode: "balanced", adaptation_summary: "The kept path.", steps: [] };
 const GAP = { target_role: "", role_summary: "The kept report.", readiness_percent: 37, strengths: [], gaps: [], recommendations: [] };
 const dashboardPage = () =>
   createElement(LearningDashboardView, {
-    course: { id: "course", title: "", summary: "", modules: [], source_assets: [] } as unknown as ComponentProps<typeof LearningDashboardView>["course"],
-    progress: { user_id: "learner", total_lessons: 0, visited_lessons: 0, completed_lessons: 0, progress_percent: 0, modules: [], lessons: [], recent_notes: [], recent_quiz_attempts: [] },
-    initialDashboard: DASHBOARD, initialPath: PATH, initialGapReport: GAP, pageRead: newRead(),
+    course: { id: "course", title: "", summary: "", modules: [{ slug: "m1", title: "First module", summary: "", lessons: [] }], source_assets: [] } as unknown as ComponentProps<typeof LearningDashboardView>["course"],
+    pageRead: newRead(),
   });
-const dashboardReads = ({ path }: Request) => json(path.endsWith("/dashboard") ? DASHBOARD : path.endsWith("/path") ? PATH : GAP);
+const dashboardReads = ({ path }: Request) =>
+  json(path.endsWith("/dashboard") ? DASHBOARD : path.endsWith("/path") ? PATH : path.endsWith("/progress") ? PROGRESS : GAP);
+// The dashboard once its first reads are answered. From then on api answers.
+const openDashboard = (t: TestContext, api: (request: Request) => Answer) => open(t, dashboardPage(), api, "/", dashboardReads);
 
 test("each day of the study heat map has its text, and no day is a tab stop", () => {
-  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, dashboardPage()));
+  const client = new QueryClient();
+  const page = dashboardPage();
+  client.setQueryData(["learning-dashboard", page.props.pageRead.id], DASHBOARD);
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, page));
   const grid = html.slice(html.indexOf('class="heatmap-grid"'));
   const cells = grid.match(/<div class="heatmap-cell[^>]*>.*?<\/div>/g) ?? [];
   assert.equal(cells.length, 90);
@@ -290,9 +316,9 @@ for (const [name, path, button, saved, unsure, field] of [
   ["check-in", "/insights/check-ins", "Save check-in", "Check-in saved.", "Your check-in may not be saved. Your entries are still here, so you can try again.", "Current blocker"],
   ["profile", "/insights/profile", "Save profile", "Profile saved.", "Your profile may not be saved. Your entries are still here, so you can try again.", ""],
 ] as const) {
-  test(`the ${name} says that it is saved or not, in a live region from the first paint, and focus stays on its button`, async (t) => {
+  test(`the ${name} says that it is saved or not, in a live region that is there before, and focus stays on its button`, async (t) => {
     let answer = gate();
-    const page = await open(t, dashboardPage(), (request) => (request.method === "GET" ? dashboardReads(request) : answer.answer));
+    const page = await openDashboard(t, (request) => (request.method === "GET" ? dashboardReads(request) : answer.answer));
     assert.equal(page.saidAtFirst, "", "nothing is announced on the first load");
     const save = page.find(button, "BUTTON");
     const writes = () => page.sent.filter(({ method }) => method !== "GET");
@@ -329,7 +355,7 @@ for (const [name, path, button, saved, unsure, field] of [
 test("study feedback says that it is ready or not, and a failure keeps the shown feedback", async (t) => {
   const slow = gate();
   let answer: () => Answer = () => slow.answer;
-  const page = await open(t, dashboardPage(), () => answer());
+  const page = await openDashboard(t, () => answer());
   await page.change(page.find("Describe your study question", "TEXTAREA"), "What is a QUBO?");
   const ask = page.find("Get feedback", "BUTTON");
   await page.press(ask, 3);
@@ -346,9 +372,51 @@ test("study feedback says that it is ready or not, and a failure keeps the shown
   assert.ok(page.hasFocus(ask));
 });
 
+test("a check-in entry changed during the save stays, and is not called saved", async (t) => {
+  const answer = gate();
+  const page = await openDashboard(t, (request) => (request.method === "GET" ? dashboardReads(request) : answer.answer));
+  const goal = page.find("Most important outcome for this session", "TEXTAREA");
+  const blocker = page.find("Current blocker", "TEXTAREA");
+  await page.change(goal, "Read the proof.");
+  await page.press(page.find("Save check-in", "BUTTON"));
+  await page.change(blocker, "The notation.");
+  answer.release(json({}));
+  await page.settle();
+  assert.deepEqual([goal, blocker].map(page.value), ["", "The notation."]);
+  assert.deepEqual(page.said(), ["Your check-in was saved as you sent it. The entries that you changed since then are not saved yet."]);
+});
+
+test("a profile entry changed during the save stays, and the others take the saved values", async (t) => {
+  const answer = gate();
+  const page = await openDashboard(t, (request) => (request.method === "GET" ? dashboardReads(request) : answer.answer));
+  const role = page.find(/^Target role/, "LABEL").childNodes[1];
+  const hours = page.find(/^Weekly goal hours/, "LABEL").childNodes[1];
+  const rating = page.find(/^Optimization/, "LABEL").all().find((node) => node.nodeName === "INPUT") as FakeNode;
+  await page.press(page.find("Save profile", "BUTTON"));
+  await page.change(role, "Quantum Optimization Analyst");
+  await page.change(rating, "5");
+  answer.release(json({ ...PROFILE, weekly_goal_hours: 6 }));
+  await page.settle();
+  assert.deepEqual([role, hours, rating].map(page.value), ["Quantum Optimization Analyst", "6", "5"]);
+  assert.deepEqual(page.said(), ["Your profile was saved as you sent it. The entries that you changed since then are not saved yet."]);
+});
+
+test("study feedback says when it is not about the newer text, and the text stays", async (t) => {
+  const answer = gate();
+  const page = await openDashboard(t, () => answer.answer);
+  const field = page.find("Describe your study question", "TEXTAREA");
+  await page.change(field, "What is a QUBO?");
+  await page.press(page.find("Get feedback", "BUTTON"));
+  await page.change(field, "What is an ansatz?");
+  answer.release(json({ ...DASHBOARD.coach_feedback, summary: "Start with the baseline." }));
+  await page.settle();
+  assert.equal(page.value(field), "What is an ansatz?");
+  assert.deepEqual(page.said(), ["The feedback on the text that you sent is ready below. It is not about your newer text."]);
+});
+
 test("the dashboard keeps its numbers when a new read fails, says so, and offers Try again", async (t) => {
   let answer: (request: Request) => Answer = down;
-  const page = await open(t, dashboardPage(), (request) => answer(request));
+  const page = await openDashboard(t, (request) => answer(request));
   await act(async () => { await page.client.invalidateQueries({ queryKey: ["skill-gap"] }); });
   await page.settle();
   assert.deepEqual(page.said(), ["This report could not be refreshed. The last one is shown."]);
@@ -358,7 +426,9 @@ test("the dashboard keeps its numbers when a new read fails, says so, and offers
     "Your progress could not be refreshed. The last known numbers are shown.",
     "Your next steps could not be refreshed. The last ones are shown.",
     "This report could not be refreshed. The last one is shown.",
+    "Your module states, notes and quiz history could not be refreshed. The last known ones are shown.",
   ]);
+  assert.match(page.text(), /A kept note\./);
   assert.match(page.text(), /41%5 lessons completed/);
   assert.match(page.text(), /The kept path\./);
   assert.match(page.text(), /37% ready/);
@@ -377,8 +447,129 @@ test("the dashboard keeps its numbers when a new read fails, says so, and offers
   answer = dashboardReads;
   await page.press(retry);
   await page.settle();
-  assert.equal(page.said().length, 2, "the note of the answered read goes away");
+  assert.equal(page.said().length, 3, "the note of the answered read goes away");
   assert.ok(page.hasFocus(page.find("Your learning dashboard", "H1")), "the button is gone, so the focus moves to its heading");
+});
+
+const LOADING = ["your activity", "your check-ins", "your feedback", "your profile settings", "your next steps", "this report", "your notes and quiz history"];
+const UNKNOWN_FIGURES = /–%– lessons completed.*– \/ 100Follows your check-ins after the first one\..*– \/ 100– active days.*–%– planned hours.*Consistency – \/ 100/;
+
+test("while the dashboard's first reads run, the course is there and nothing is a zero, empty or a choice of the learner", async (t) => {
+  const page = await open(t, dashboardPage(), () => new Promise(() => undefined));
+  assert.equal(page.saidAtFirst, "");
+  for (const what of LOADING) assert.ok(page.has(`Loading ${what}...`), what);
+  assert.match(page.text(), UNKNOWN_FIGURES);
+  assert.match(page.text(), /First module.*–% progress/);
+  assert.doesNotMatch(page.text().replace("Loading your feedback", ""), /could not|Could not|Save profile|Self-rating|stabilize|% ready.*0%/);
+});
+
+test("a personal read of the dashboard that fails hides nothing of the course and nothing of the other reads, and is tried again on its own", async (t) => {
+  let broken = "";
+  const page = await open(t, dashboardPage(), (request) => (request.path === broken || !broken ? down() : dashboardReads(request)));
+  await page.settle();
+  assert.deepEqual(page.said(), [
+    "Your progress could not be loaded.", "Your next steps could not be loaded.", "This report could not be loaded.",
+    "Your module states, notes and quiz history could not be loaded.",
+  ]);
+  assert.match(page.text(), /First module.*–% progress/);
+  assert.match(page.text(), /Could not load your profile settings\. You can try again at the top of this page\./);
+  assert.doesNotMatch(page.text(), /Loading|Save profile|Internal|upstream/);
+  // One after the other comes back. What was typed meanwhile stays.
+  const typed = page.find("Current blocker", "TEXTAREA");
+  await page.change(typed, "The notation.");
+  broken = "none";
+  for (const [title, tag, shown] of [
+    ["Recent notes and quiz history", "H2", /First modulein progress \| 50% progress.*A kept note\./], ["Role-fit readiness", "H2", /37% ready/],
+    ["Your next steps", "H2", /The kept path\./], ["Your learning dashboard", "H1", /41%5 lessons completed.*Save profile/],
+  ] as const) {
+    assert.doesNotMatch(page.text(), shown);
+    const heading = page.find(title, tag);
+    const retry = heading.closest("section")?.all().find((node) => node.nodeName === "BUTTON" && node.textContent === "Try again");
+    assert.ok(retry, title);
+    await page.press(retry);
+    await page.settle();
+    assert.match(page.text(), shown);
+    assert.ok(page.hasFocus(heading));
+  }
+  assert.deepEqual(page.said(), []);
+  assert.equal(page.value(typed), "The notation.");
+});
+
+test("the panel about the self-ratings is there before, with and without an answer, and asks only a learner with the defaults", async (t) => {
+  const NEUTRAL = /OnboardingYour skill baselineOpen self-ratingsYour adaptive path and skill-gap analysis start from the self-ratings in your profile settings\./;
+  const ASKS = /OnboardingSet your skill baselineOpen self-ratings.*still leaning on default self-ratings/;
+  for (const [name, api, text] of [
+    ["loading", () => new Promise<Response>(() => undefined), NEUTRAL], ["failed", down, NEUTRAL], ["own ratings", dashboardReads, NEUTRAL],
+    ["default ratings", (request: Request) => (request.path.endsWith("/dashboard") ? json({ ...DASHBOARD, profile: { ...PROFILE, self_ratings: { optimization: 2 } } }) : dashboardReads(request)), ASKS],
+  ] as const) {
+    await t.test(name, async (inner) => {
+      const page = await open(inner, dashboardPage(), api);
+      await page.settle();
+      assert.match(page.text(), text);
+    });
+  }
+});
+
+test("an entry of the profile that was typed stays when the profile is read again", async (t) => {
+  const page = await openDashboard(t, dashboardReads);
+  const role = page.find(/^Target role/, "LABEL").childNodes[1];
+  await page.change(role, "Quantum Optimization Analyst");
+  await readAgain(page, "learning-dashboard");
+  assert.equal(page.value(role), "Quantum Optimization Analyst");
+});
+
+// ----------------------------------------------------------------------------------------------------------- projects
+
+const BRIEF = { slug: "p1", title: "A public brief", summary: "", difficulty: "core", estimated_hours: 4, deliverable: "", linked_lessons: [], rubric: [], submitted_count: 0, peer_reviews_received: 0 };
+const SUBMISSION = {
+  id: 1, project_slug: "p1", project_title: "P", title: "My own work", solution_summary: "", implementation_notes: "", confidence_level: 3, status: "submitted",
+  ai_feedback_summary: null, ai_recommendations: [], average_peer_score: null, review_count: 0, created_at: "2026-12-01T12:00:00Z",
+};
+const NO_WORK = /No peer submissions are waiting|No project submissions yet/;
+
+test("the project briefs are there before and without the learner's own lists, each of which loads, fails and is tried again on its own", async (t) => {
+  let queue: () => Answer = () => new Promise(() => undefined);
+  let own: () => Answer = () => new Promise(() => undefined);
+  const api = ({ path }: Request) => (path.endsWith("/review-queue") ? queue() : path.endsWith("/my-submissions") ? own() : json([BRIEF]));
+  const studio = () => createElement(ProjectsStudio, { initialCatalog: [BRIEF], pageRead: newRead() });
+  await t.test("loading", async (inner) => {
+    const page = await open(inner, studio(), api);
+    assert.match(page.text(), /A public brief/);
+    assert.ok(page.has("Loading your submissions...") && page.has("Loading the review queue..."));
+    assert.doesNotMatch(page.text(), NO_WORK);
+    assert.ok(page.has("–"), "the number of open reviews is unknown");
+  });
+  await t.test("one fails, as for a missing author in the queue", async (inner) => {
+    queue = () => json({ detail: "Conflict." }, 409);
+    own = () => json([SUBMISSION]);
+    const page = await open(inner, studio(), api);
+    await page.settle();
+    assert.deepEqual(page.said(), ["The review queue could not be loaded."]);
+    assert.match(page.text(), /A public brief.*My own work/);
+    assert.doesNotMatch(page.text(), /Conflict|No peer submissions are waiting/);
+    queue = () => json([]);
+    await page.press(page.find("Try again", "BUTTON"));
+    await page.settle();
+    assert.deepEqual(page.said(), []);
+    assert.ok(page.hasFocus(page.find("Review queue", "H2")));
+  });
+  await t.test("the learner's own list fails", async (inner) => {
+    own = down;
+    const page = await open(inner, studio(), api);
+    await page.settle();
+    assert.deepEqual(page.said(), ["Your submissions could not be loaded."]);
+    assert.match(page.text(), /No peer submissions are waiting/);
+    assert.doesNotMatch(page.text(), /No project submissions yet/);
+  });
+  await t.test("a later read that fails keeps the list", async (inner) => {
+    own = () => json([SUBMISSION]);
+    const page = await open(inner, studio(), api);
+    await page.settle();
+    own = down;
+    await readAgain(page, "project-submissions");
+    assert.deepEqual(page.said(), ["Your submissions could not be refreshed. The last known list is shown."]);
+    assert.match(page.text(), /My own work/);
+  });
 });
 
 const readAgain = async (page: Awaited<ReturnType<typeof open>>, name: string) => {
@@ -389,12 +580,12 @@ const readAgain = async (page: Awaited<ReturnType<typeof open>>, name: string) =
 for (const [name, view, reads, panels] of [
   ["dashboard", dashboardPage, dashboardReads, [
     ["/insights/dashboard", "Your learning dashboard", "H1"], ["/insights/path", "Your next steps", "H2"],
-    ["/insights/skill-gap", "Role-fit readiness", "H2"],
+    ["/insights/skill-gap", "Role-fit readiness", "H2"], ["/content/progress", "Recent notes and quiz history", "H2"],
   ]],
 ] as const) {
   test(`each Try again of the ${name} reads its own list, and the focus goes to its own heading`, async (t) => {
     let answer: (request: Request) => Answer = down;
-    const page = await open(t, view(), (request) => answer(request));
+    const page = await open(t, view(), (request) => answer(request), "/", reads);
     const field = page.find("Describe your study question", "TEXTAREA");
     for (const [path, title, tag] of panels) {
       const heading = page.find(title, tag);
@@ -499,6 +690,30 @@ test("a note says that it is saved or not, is sent once, and older notes stay wh
   assert.equal(page.said().length, 1);
 });
 
+test("a note typed while the earlier one is saved stays, and is not called saved", async (t) => {
+  let answer = gate();
+  const page = await open(t, createElement(NotesPanel, { lessonSlug: "lesson" }), ({ method, path }) =>
+    method === "GET" ? json([]) : path.endsWith("/notes") ? answer.answer : json({}));
+  const field = page.find("Lesson note", "TEXTAREA");
+  const save = page.find("Save note", "BUTTON");
+  await page.change(field, "First note.  ");
+  await page.press(save);
+  await page.change(field, "First note. And a second thought.");
+  answer.release(json(NOTE));
+  await page.settle();
+  assert.equal(page.value(field), "First note. And a second thought.");
+  assert.deepEqual(page.said(), ["Your note was saved as you sent it. The text that is here now is not saved yet."]);
+  await page.change(field, "Second note. ");
+  assert.deepEqual(page.said(), []);
+  answer = gate();
+  await page.press(save);
+  answer.release(json(NOTE));
+  await page.settle();
+  assert.deepEqual(page.sent.filter(({ method, path }) => method === "POST" && path.endsWith("/notes")).map(({ body }) => body.body), ["First note.", "Second note."]);
+  assert.equal(page.value(field), "", "the text that was sent goes");
+  assert.deepEqual(page.said(), ["Note saved."]);
+});
+
 const offline = (t: TestContext) => {
   t.after(() => onlineManager.setOnline(true));
   onlineManager.setOnline(false);
@@ -582,11 +797,11 @@ test("a new read that waits for the network says so beside the last answer, and 
 
 for (const [name, view, reads, waits, old] of [
   ["dashboard", dashboardPage, dashboardReads, {
-    "learning-dashboard": "your progress", "adaptive-path": "your next steps", "skill-gap": "this report",
+    "learning-dashboard": "your progress", "adaptive-path": "your next steps", "skill-gap": "this report", "course-progress": "your module states, notes and quiz history",
   }, [/This list could not be refreshed\. Your newest check-in may be missing\./]],
 ] as const) {
   test(`each part of the ${name} says when its new read waits for the network`, async (t) => {
-    const page = await open(t, view(), reads);
+    const page = await open(t, view(), reads, "/", reads);
     assert.deepEqual(page.said(), []);
     offline(t);
     const said: string[] = [];
@@ -600,7 +815,111 @@ for (const [name, view, reads, waits, old] of [
     await online();
     await page.settle();
     assert.deepEqual(page.said(), []);
-    assert.equal(page.sent.length, 3);
+    assert.equal(page.sent.length, 4);
     for (const text of old) assert.doesNotMatch(page.text(), text);
   });
 }
+
+// ------------------------------------------------------------------------------------------------------------ account
+
+const GUEST = { user_id: "guest-1", email: null, role: "learner", auth_provider: "guest" };
+const LOCAL = { ...GUEST, user_id: "local-1", email: "learner@example.test", auth_provider: "local" };
+const UNKNOWN = "We could not check if you are signed in.";
+
+// The page as a new document, whose reads of the session get the answer of me().
+async function openAccount(t: TestContext, me: () => Answer, action: () => Answer) {
+  const page = await open(t, () => {
+    newDocument();
+    const { AccountConsole } = siteModule<typeof import("../src/components/account-console")>("components/account-console");
+    return createElement(AccountConsole, { auth0Configured: false, authStatus: null });
+  }, ({ path }) => (path === "/auth/me" ? me() : action()), "/account");
+  await page.settle();
+  const count = (kind: "reads" | "actions") => page.sent.filter(({ path }) => (path === "/auth/me") === (kind === "reads")).length;
+  return { ...page, count };
+}
+
+test("an outage of the session check never reads as signed out, and a real answer stays as it was", async (t) => {
+  const outages: Array<() => Answer> = [
+    down, () => json({}, 500), () => json({ detail: "Too many requests" }, 429), () => Promise.reject(new TypeError("fetch failed")),
+  ];
+  for (const outage of outages) {
+    await t.test(String(outage), async (inner) => {
+      const text = (await openAccount(inner, outage, down)).text();
+      assert.ok(text.includes(UNKNOWN), text);
+      assert.match(text, /Try again/);
+      assert.doesNotMatch(text, /No authenticated|Anonymous request|Guest activity|Create an account|Create account|Sign out|Continue studying/);
+    });
+  }
+  for (const [answer, shown] of [
+    [() => json({ detail: "Sign in to continue." }, 401), /No authenticated or guest identity was resolved for this request\..*Create account with email/],
+    [() => json(GUEST), /Guest session in this browser/],
+    [() => json(LOCAL), /learner@example\.test/],
+  ] as const) {
+    await t.test(String(shown), async (inner) => {
+      const text = (await openAccount(inner, answer, down)).text();
+      assert.match(text, shown);
+      assert.ok(!text.includes(UNKNOWN));
+    });
+  }
+});
+
+test("Try again checks the session again, keeps the focus after a failure, and leaves it on the panel after an answer", async (t) => {
+  let answer = down;
+  const page = await openAccount(t, () => answer(), down);
+  const retry = page.find("Try again", "BUTTON");
+  await page.press(retry);
+  await page.settle();
+  assert.equal(page.count("reads"), 2);
+  assert.ok(page.said().some((text) => text.includes(UNKNOWN)));
+  assert.ok(page.hasFocus(retry));
+  answer = () => json(LOCAL);
+  await page.press(retry);
+  await page.settle();
+  assert.match(page.text(), /learner@example\.test/);
+  assert.ok(!page.text().includes(UNKNOWN));
+  assert.ok(page.hasFocus(page.find("Identity and controls", "H2")));
+});
+
+// What an action that works, or may have worked, comes to is in session-change.integration.test.ts: the page is loaded anew.
+for (const [user, labels] of [[GUEST, ["Sign in", "Create account"]], [LOCAL, ["Delete user account", "Sign out"]]] as const) {
+  test(`every account action of a ${user.auth_provider} user that changes nothing says so in one live region, is sent once, and keeps the page and the focus`, async (t) => {
+    let answer = gate();
+    const page = await openAccount(t, () => json(user), () => answer.answer);
+    assert.equal(page.saidAtFirst, "");
+    for (const label of labels) {
+      const button = page.find(label, "BUTTON");
+      // A lost answer changes nothing only for a sign-in: the other two may have ended the session.
+      for (const [response, said] of [[json({ detail: "No." }, 403), "No."], ...(user === GUEST ? [[down(), "We could not confirm that this worked. You can try again."] as const] : [])] as const) {
+        const before = page.count("actions");
+        await page.press(button, 3);
+        assert.equal(page.count("actions"), before + 1, "one request, however often the form is submitted");
+        assert.ok(isBusy(button));
+        assert.deepEqual(page.said(), [], "the earlier outcome is gone while the action runs");
+        answer.release(response);
+        await page.settle();
+        answer = gate();
+        assert.deepEqual(page.said(), [said]);
+        assert.ok(page.hasFocus(button));
+      }
+    }
+  });
+}
+
+test("an account action is not sent again while the session is read again after it", async (t) => {
+  let me: () => Answer = () => json(LOCAL);
+  const page = await openAccount(t, () => me(), () => json({ detail: "No." }, 403));
+  const held = gate();
+  me = () => held.answer;
+  const signOut = page.find("Sign out", "BUTTON");
+  await page.press(signOut);
+  await page.settle();
+  assert.equal(page.count("reads"), 2, "the action is done and the page reads the session again");
+  assert.ok(isBusy(signOut));
+  await page.press(signOut, 2);
+  assert.equal(page.count("actions"), 1);
+  held.release(json(LOCAL));
+  await page.settle();
+  assert.deepEqual(page.said(), ["No."]);
+  await page.press(signOut);
+  assert.equal(page.count("actions"), 2, "the next action is sent");
+});

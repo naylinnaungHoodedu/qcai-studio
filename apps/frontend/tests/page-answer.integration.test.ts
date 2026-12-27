@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { NextRequest } from "next/server";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 
 import nextConfig from "../next.config";
@@ -20,6 +21,7 @@ import AcademySimulationPage from "../src/app/simulations/subjects/[subjectSlug]
 import AcademySubjectPage from "../src/app/simulations/subjects/[subjectSlug]/page";
 import SyllabusPage from "../src/app/syllabus/page";
 import { installPageAnswers, PAGE_HOLD_MS, PageAnswerHold, pageOf, SHELL_HOLD_MS, shownRead } from "../src/lib/page-answer";
+import { proxy } from "../src/proxy";
 
 // The status and the cache header of a page's document. A page streams its loading state before its reads of the API are
 // done, so an error page and a missing page left with status 200 and could be stored by a shared cache. The tests send
@@ -186,6 +188,22 @@ test("a document that sets a cookie is not stored; the same document without one
     assert.deepEqual(await sent(guest), { status: 200, cache: NOT_STORED }, path);
     assert.deepEqual(await sent(guest.slice(1)), { status: 200, cache: NOT_STORED }, path);
     assert.deepEqual(await sent(), { status: 200, cache: PUBLIC }, path);
+  }
+});
+
+test("the first visit to a public page brings the guest cookie in a document that is not stored, and the next one brings none and is public", async () => {
+  for (const path of ["/", "/terms", "/lessons/b", "/modules/b"]) {
+    const visit = async (cookie = "") => {
+      const answer = await proxy(new NextRequest(`https://qantumlearn.academy${path}`, { headers: { accept: "text/html", cookie } }));
+      const cookies = answer.headers.getSetCookie();
+      const document = await send(() => shownRead(Promise.resolve(), SHELL_HOLD_MS), answers(200), { path, cookies: cookies.length ? cookies : undefined });
+      return { cookies, document: seen(document) };
+    };
+    const first = await visit();
+    assert.deepEqual(first.cookies.map((item) => item.split("=")[0]).sort(), ["qcai_guest_csrf", "qcai_guest_token"], path);
+    assert.deepEqual(first.document, { status: 200, cache: NOT_STORED }, path);
+    const next = await visit(first.cookies.map((item) => item.split(";")[0]).join("; "));
+    assert.deepEqual(next, { cookies: [], document: { status: 200, cache: PUBLIC } }, path);
   }
 });
 

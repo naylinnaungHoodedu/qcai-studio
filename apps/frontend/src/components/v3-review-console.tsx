@@ -118,7 +118,7 @@ export function V3ReviewConsole() {
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm">
           Synthetic reviewer{" "}
-          <select value={reviewer} onChange={(event) => setReviewer(event.target.value)} className="rounded border px-2 py-1">
+          <select autoComplete="off" value={reviewer} onChange={(event) => setReviewer(event.target.value)} className="rounded border px-2 py-1">
             {SYNTHETIC_REVIEWERS.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -168,6 +168,7 @@ export function V3ReviewConsole() {
                   <label className="flex flex-col text-xs" htmlFor={`verdict-${claim.claim_id}`}>
                     Verdict for claim {index + 1}
                     <select
+                      autoComplete="off"
                       id={`verdict-${claim.claim_id}`}
                       value={draft[claim.claim_id]?.verdict ?? ""}
                       onChange={(event) => setLabel(claim.claim_id, { verdict: event.target.value as V3ClaimLabel["verdict"] })}
@@ -185,6 +186,7 @@ export function V3ReviewConsole() {
                   <label className="flex flex-col text-xs" htmlFor={`ehmf-${claim.claim_id}`}>
                     Error type for claim {index + 1}
                     <select
+                      autoComplete="off"
                       id={`ehmf-${claim.claim_id}`}
                       value={draft[claim.claim_id]?.ehmf_type ?? ""}
                       disabled={!draft[claim.claim_id]?.verdict || draft[claim.claim_id]?.verdict === "SUPPORTED"}
@@ -208,6 +210,7 @@ export function V3ReviewConsole() {
             <label className="mt-3 flex flex-col text-xs" htmlFor="abstention-label">
               Abstention label
               <select
+                autoComplete="off"
                 id="abstention-label"
                 value={abstention ?? ""}
                 onChange={(event) => setAbstention(event.target.value as "correct" | "missed_answer")}

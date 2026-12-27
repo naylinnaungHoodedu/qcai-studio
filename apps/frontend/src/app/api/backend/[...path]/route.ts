@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stringifyCookie } from "next/dist/server/web/spec-extension/cookies";
 
-import { getAuthorizationHeaderFromRequest } from "@/lib/auth";
+import {
+  AUTH_TOKEN_COOKIE_NAME,
+  LOCAL_AUTH_SESSION_COOKIE_NAME,
+  clearAccountCookies,
+  getAuthorizationHeaderFromRequest,
+} from "@/lib/auth";
 import { claudeTutorReportedGrounded } from "@/lib/claude-tutor-status";
 import {
   CLIENT_ADDRESS_HEADER_NAME,
@@ -79,12 +84,15 @@ function applyGuestSessionCookiesToResponse(
   request: NextRequest,
   session: ReturnType<typeof resolveGuestSession> | null,
 ): Response {
-  if (!session) {
-    return response;
-  }
-
   const cookieResponse = new NextResponse(null);
-  setGuestSessionCookies(cookieResponse, request, session);
+  if (session) {
+    setGuestSessionCookies(cookieResponse, request, session);
+  }
+  // A local sign-in or sign-out ends an external session that another tab has begun meanwhile, as /auth/callback ends a local
+  // one. So one readable cookie never stands for two sessions.
+  if (response.headers.getSetCookie().some((cookie) => cookie.startsWith(`${LOCAL_AUTH_SESSION_COOKIE_NAME}=`))) {
+    clearAccountCookies(request, cookieResponse, [AUTH_TOKEN_COOKIE_NAME]);
+  }
   for (const cookie of cookieResponse.cookies.getAll()) {
     response.headers.append("set-cookie", stringifyCookie(cookie));
   }
@@ -214,6 +222,11 @@ async function proxyRequest(
   const responseHeaders = new Headers(upstream.headers);
   responseHeaders.delete("content-encoding");
   responseHeaders.delete("transfer-encoding");
+  // Most answers here are a learner's, and the API says nothing about storing them. The course's files are the same for
+  // everybody, and a browser may keep the parts of a video that it has.
+  if (!responseHeaders.has("cache-control") && !normalizedPath.startsWith("/source-assets/")) {
+    responseHeaders.set("Cache-Control", "private, no-store");
+  }
 
   const response = new Response(upstream.body, {
     status: upstream.status,

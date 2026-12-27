@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import jsxRuntime from "react/jsx-runtime";
 
-import { BuilderMetrics, BuilderStudio } from "../src/components/builder-studio";
+import { BuilderFeed, BuilderMetrics, BuilderStudio } from "../src/components/builder-studio";
 import { newPageRead } from "../src/lib/page-read";
 import type { BuilderFeedItem, BuilderProfile, BuilderScenario } from "../src/lib/types";
 
@@ -41,8 +41,11 @@ function openBuilder({ scenarios = null, profile = null, feed = null }: Start = 
   // As in the browser once its own read has failed: showing the page again starts no new read by itself.
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false, retryOnMount: false, refetchOnMount: false } } });
   const show = (node: ReactNode) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, node));
-  const studio = () => show(createElement(BuilderStudio, { initialScenarios: scenarios, initialProfile: profile, initialFeed: feed, pageRead }));
-  const metrics = () => show(createElement(BuilderMetrics, { initialScenarios: scenarios, initialProfile: profile, pageRead }));
+  // The first answers of the two personal reads, which the open page makes.
+  if (scenarios) client.setQueryData(["builder-scenarios", pageRead.id], scenarios);
+  if (profile) client.setQueryData(["builder-profile", pageRead.id], profile);
+  const studio = () => show(createElement(BuilderStudio, { feed: createElement(BuilderFeed, { initialFeed: feed, pageRead }), pageRead }));
+  const metrics = () => show(createElement(BuilderMetrics, { pageRead }));
   studio();
   const query = (name: Name) => {
     const found = client.getQueryCache().find({ queryKey: [name, pageRead.id] });

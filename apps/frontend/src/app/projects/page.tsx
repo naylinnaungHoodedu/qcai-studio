@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { PageErrorState } from "@/components/page-state";
 import { ProjectsStudio } from "@/components/projects-studio";
-import { fetchMyProjectSubmissions, fetchProjectCatalog, fetchProjectReviewQueue } from "@/lib/api";
+import { fetchProjectCatalog } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
 import { newPageRead } from "@/lib/page-read";
 
@@ -15,29 +15,18 @@ export const metadata: Metadata = buildPageMetadata({
   index: false,
 });
 
+// Only the catalog comes with the page. The open page reads what belongs to the learner (ProjectsStudio).
 export default async function ProjectsPage() {
-  const data = await Promise.all([
-    fetchProjectCatalog(),
-    fetchMyProjectSubmissions(),
-    fetchProjectReviewQueue(),
-  ]).catch(() => null);
+  const catalog = await fetchProjectCatalog().catch(() => null);
 
-  if (!data) {
+  if (!catalog) {
     return (
       <PageErrorState
         title="The project studio could not be loaded"
-        detail="Project catalog, submissions, or review queue data failed to load for this request."
+        detail="The project catalog failed to load for this request."
       />
     );
   }
-  const [catalog, submissions, queue] = data;
 
-  return (
-    <ProjectsStudio
-      initialCatalog={catalog}
-      initialSubmissions={submissions}
-      initialQueue={queue}
-      pageRead={newPageRead()}
-    />
-  );
+  return <ProjectsStudio initialCatalog={catalog} pageRead={newPageRead()} />;
 }
