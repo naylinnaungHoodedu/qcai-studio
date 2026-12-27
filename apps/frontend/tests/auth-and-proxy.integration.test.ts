@@ -121,15 +121,23 @@ test("auth callback route exchanges code and stores the access token", async () 
     const setCookie = getSetCookieHeader(response);
     assert.match(setCookie, new RegExp(`${AUTH_STATE_COOKIE_NAME}=;`));
     assert.match(setCookie, new RegExp(`${AUTH_VERIFIER_COOKIE_NAME}=;`));
-    // The pages can read this one, it is new each time, and it ends with the token. A local session ends here.
-    const readable = response.cookies.get(AUTH_CSRF_COOKIE_NAME);
-    assert.match(readable?.value ?? "", /^[0-9a-f-]{36}$/);
-    assert.deepEqual([readable?.httpOnly ?? false, readable?.maxAge, readable?.path], [false, 900, "/"]);
-    assert.notEqual((await authCallbackRoute(request)).cookies.get(AUTH_CSRF_COOKIE_NAME)?.value, readable?.value);
-    assert.match(setCookie, new RegExp(`${LOCAL_AUTH_SESSION_COOKIE_NAME}=;`));
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test("auth callback route sets a new readable account cookie each time and ends a local session", async (t) => {
+  setAuthEnv();
+  t.mock.method(globalThis, "fetch", async () => Response.json({ access_token: "token-abc", expires_in: 900 }));
+  const cookie = cookieHeader({ [AUTH_STATE_COOKIE_NAME]: "expected-state", [AUTH_VERIFIER_COOKIE_NAME]: "verifier-token" });
+  const request = new NextRequest("https://qantumlearn.academy/auth/callback?code=auth-code&state=expected-state", { headers: { cookie } });
+  const response = await authCallbackRoute(request);
+  // The pages can read this one, it is new each time, and it ends with the token. A local session ends here.
+  const readable = response.cookies.get(AUTH_CSRF_COOKIE_NAME);
+  assert.match(readable?.value ?? "", /^[0-9a-f-]{36}$/);
+  assert.deepEqual([readable?.httpOnly ?? false, readable?.maxAge, readable?.path], [false, 900, "/"]);
+  assert.notEqual((await authCallbackRoute(request)).cookies.get(AUTH_CSRF_COOKIE_NAME)?.value, readable?.value);
+  assert.match(getSetCookieHeader(response), new RegExp(`${LOCAL_AUTH_SESSION_COOKIE_NAME}=;`));
 });
 
 test("auth callback route fails closed when state validation breaks", async () => {

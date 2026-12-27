@@ -436,7 +436,7 @@
       "a page that is opened brings the guest cookie, whatever page it is, and what is no page brings none": null,
       "a page that is opened with a sign-in that has no readable cookie of its own ends it, and nothing else does": null,
       "an answer of the API that says nothing about storing it is private and not stored, and what the API says stays": null,
-      "auth callback route exchanges code and stores the access token": "5a3a5c9bf3230d5b7dae6462b72c4c93bdcb07e5ce0d577b816c1ca506bd3a94",
+      "auth callback route sets a new readable account cookie each time and ends a local session": null,
       "frontend ready route retries one transient timeout before returning ready": "8b333853b8fa1a3b5a5344b4c4ebbf47c3487f29093cf0097f240e00bd206a19",
       "module setup": "2d48ec5fb2cf4acf20f236994b5777e51708d88427b70ad07340198ef2708a9c",
       "proxy also bootstraps guest cookies for the arena, whose two first reads would each make a guest": null,

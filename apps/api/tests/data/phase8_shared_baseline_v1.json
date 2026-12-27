@@ -10255,7 +10255,7 @@
       "auth login route redirects to account when Auth0 is unavailable": "fb016386fb97364f3b581f44e4ab725d48470964996e51145c482d0c040b0451",
       "auth helpers fall back to the configured site origin when the request host is internal": "667df8a2d0f9b2e1595610db770976fac3e77e1b8000960689f8136bed1de519",
       "auth login route issues PKCE cookies and redirects to Auth0": "eb72b9b80b6e976ad2196f05e3295457090cb4ec90b29b4e4be9bb89dbd4c75d",
-      "auth callback route exchanges code and stores the access token": "b6a6e78c58da5c3f94556386031c4b9072c3b4a45864517cd1472636d799078a",
+      "auth callback route exchanges code and stores the access token": "5a3a5c9bf3230d5b7dae6462b72c4c93bdcb07e5ce0d577b816c1ca506bd3a94",
       "auth callback route fails closed when state validation breaks": "51d05fc421da5a90f79c0711b05af294c0c50021c43af079f6cd7f6e06bd7a1a",
       "auth logout route clears cookies and redirects to Auth0 logout": "c983ac5f40f72dee33992190624221fa8693074bec94fe68e8d425cb85fc52af",
       "proxy adds nonce-based CSP without issuing guest cookies on public pages": "a81dd3dc6bf0d585c344525c563e976358b475eb1dcb10a26ccc7a2e99d36796",
@@ -10283,7 +10283,8 @@
       "the end of an account's cookies works at each address of the site, also behind a server that ends the encryption": "328b4b2ffa0addd03be0ff8f9ae2a36f30c734d573399eec464334e32d2fa969",
       "the end of an account's cookies is refused without its readable cookie, with another one, from another site and as a link": "52bfe34757a28f5d1b1b830db789b31ecc92d027938815831b43e257f9fec2d9",
       "a page that is opened with a sign-in that has no readable cookie of its own ends it, and nothing else does": "34d598bb4e1be609a297efee996e657f31930c23829d395698c15bd2329a480d",
-      "a local sign-in or sign-out ends an external session that began meanwhile, and no other answer does": "c4b47e5273d12c0104579732bd5565dfcc0c4b8767a1c1ac93e4ba81fa9705ad"
+      "a local sign-in or sign-out ends an external session that began meanwhile, and no other answer does": "c4b47e5273d12c0104579732bd5565dfcc0c4b8767a1c1ac93e4ba81fa9705ad",
+      "auth callback route sets a new readable account cookie each time and ends a local session": "e4ef8df1f969baffa1c32df650970c780a4042d3d37a98fdcb5b37879d0fe589"
     },
     "apps/frontend/tests/session-change.integration.test.ts": {
       "module setup": "707bf3b7c246055a21ec3f6d57426a092b538bbb3e87aa2781d05f90d23957c6",
