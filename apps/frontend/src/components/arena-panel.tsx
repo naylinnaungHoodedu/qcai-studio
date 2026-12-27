@@ -64,19 +64,10 @@ type ArenaRoundResult = {
 };
 
 // Before task 1.4 the browser chose its own Arena player id. The socket now takes the player from the
-// session's ticket, so an old id is only deleted.
+// session's ticket, so an old id is only deleted. So is an old handle: it can be the name of a person, and the next learner
+// of the browser must not find it.
 const LEGACY_PLAYER_ID_STORAGE_KEY = "qcai-arena-player-id";
-const PLAYER_NAME_STORAGE_KEY = "qcai-arena-player-name";
-
-function ensureDisplayName(): string {
-  const existing = window.localStorage.getItem(PLAYER_NAME_STORAGE_KEY);
-  if (existing) {
-    return existing;
-  }
-  const nextName = "Hybrid Challenger";
-  window.localStorage.setItem(PLAYER_NAME_STORAGE_KEY, nextName);
-  return nextName;
-}
+const LEGACY_PLAYER_NAME_STORAGE_KEY = "qcai-arena-player-name";
 
 function toWebSocketUrl(apiBaseUrl: string): string {
   const url = new URL(apiBaseUrl);
@@ -137,7 +128,7 @@ function formatConnectionState(state: string): string {
 export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, pageRead }: ArenaPanelProps) {
   const queryClient = useQueryClient();
   const socketRef = useRef<WebSocket | null>(null);
-  const [displayName, setDisplayName] = useState(() => (typeof window === "undefined" ? "" : ensureDisplayName()));
+  const [displayName, setDisplayName] = useState("Hybrid Challenger");
   const [mode, setMode] = useState<"ranked" | "bot">("bot");
   const [connectionState, setConnectionState] = useState("idle");
   const [statusMessage, setStatusMessage] = useState("Pick a mode and enter the arena.");
@@ -154,15 +145,13 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, page
   const [matchSummary, setMatchSummary] = useState<ArenaMessage | null>(null);
 
   useEffect(() => {
-    window.localStorage.removeItem(LEGACY_PLAYER_ID_STORAGE_KEY);
-  }, []);
-
-  useEffect(() => {
-    if (!displayName) {
-      return;
+    try {
+      window.localStorage.removeItem(LEGACY_PLAYER_ID_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_PLAYER_NAME_STORAGE_KEY);
+    } catch {
+      // A browser that refuses storage has nothing to delete.
     }
-    window.localStorage.setItem(PLAYER_NAME_STORAGE_KEY, displayName);
-  }, [displayName]);
+  }, []);
 
   useEffect(() => {
     if (!roundStartedAt || !roundDurationSeconds) {
@@ -416,7 +405,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, page
         <div className="arena-control-bar">
           <label className="arena-name-field">
             <span className="eyebrow">Arena handle</span>
-            <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={40} />
+            <input autoComplete="off" value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={40} />
           </label>
           <div className="button-row">
             <button className="primary-button" disabled={!arenaEnabled} onClick={() => void openSocket("ranked")} type="button">
@@ -499,7 +488,7 @@ export function ArenaPanel({ apiBaseUrl, initialLeaderboard, initialStatus, page
                   </div>
                 </>
               ) : (
-                <form className="stack" onSubmit={submitAnswer}>
+                <form autoComplete="off" className="stack" onSubmit={submitAnswer}>
                   <pre className="arena-code">{challenge.starter_code}</pre>
                   <textarea
                     aria-label="Code answer"

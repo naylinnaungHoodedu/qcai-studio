@@ -9,6 +9,7 @@ import { GET as frontendHealthRoute } from "../src/app/health/route";
 import { GET as frontendReadyRoute } from "../src/app/ready/route";
 import { GET as authCallbackRoute } from "../src/app/auth/callback/route";
 import { GET as authLoginRoute } from "../src/app/auth/login/route";
+import { POST as endSession } from "../src/app/auth/end-session/route";
 import { GET as authLogoutRoute } from "../src/app/auth/logout/route";
 import { proxy } from "../src/proxy";
 import {
@@ -120,6 +121,12 @@ test("auth callback route exchanges code and stores the access token", async () 
     const setCookie = getSetCookieHeader(response);
     assert.match(setCookie, new RegExp(`${AUTH_STATE_COOKIE_NAME}=;`));
     assert.match(setCookie, new RegExp(`${AUTH_VERIFIER_COOKIE_NAME}=;`));
+    // The pages can read this one, it is new each time, and it ends with the token. A local session ends here.
+    const readable = response.cookies.get(AUTH_CSRF_COOKIE_NAME);
+    assert.match(readable?.value ?? "", /^[0-9a-f-]{36}$/);
+    assert.deepEqual([readable?.httpOnly ?? false, readable?.maxAge, readable?.path], [false, 900, "/"]);
+    assert.notEqual((await authCallbackRoute(request)).cookies.get(AUTH_CSRF_COOKIE_NAME)?.value, readable?.value);
+    assert.match(setCookie, new RegExp(`${LOCAL_AUTH_SESSION_COOKIE_NAME}=;`));
   } finally {
     global.fetch = originalFetch;
   }
@@ -190,6 +197,26 @@ test("proxy also bootstraps guest cookies for lesson pages so media assets can s
   const response = await proxy(
     new NextRequest("https://qantumlearn.academy/lessons/nisq-reality-overview"),
   );
+
+  assert.match(response.cookies.get("qcai_guest_token")?.value ?? "", SIGNED_GUEST_TOKEN_PATTERN);
+  assert.ok(response.cookies.get("qcai_guest_csrf")?.value);
+});
+
+test("a page that is opened brings the guest cookie, whatever page it is, and what is no page brings none", async () => {
+  const made = async (path: string, kind?: string, cookie?: string) => {
+    const headers = { ...(kind ? { accept: kind } : {}), ...(cookie ? { cookie } : {}) };
+    return (await proxy(new NextRequest(`https://qantumlearn.academy${path}`, { headers }))).cookies.getAll().map((item) => item.name).sort();
+  };
+  const guest = ["qcai_guest_csrf", "qcai_guest_token"];
+  const page = "text/html,application/xhtml+xml,*/*;q=0.8";
+  for (const path of ["/", "/search", "/syllabus", "/support", "/lessons/l1"]) assert.deepEqual(await made(path, page), guest, path);
+  const { token, csrf } = issueGuestToken(LEGACY_GUEST_ID, Math.floor(Date.now() / 1000));
+  assert.deepEqual(await made("/", page, cookieHeader({ qcai_guest_token: token, qcai_guest_csrf: csrf })), [], "a guest stays the same one");
+  for (const [path, kind] of [["/", undefined], ["/search", "*/*"], ["/api/backend/spans/x", page]] as const) assert.deepEqual(await made(path, kind), [], path);
+});
+
+test("proxy also bootstraps guest cookies for the arena, whose two first reads would each make a guest", async () => {
+  const response = await proxy(new NextRequest("https://qantumlearn.academy/arena"));
 
   assert.match(response.cookies.get("qcai_guest_token")?.value ?? "", SIGNED_GUEST_TOKEN_PATTERN);
   assert.ok(response.cookies.get("qcai_guest_csrf")?.value);
@@ -367,6 +394,43 @@ test("asset proxy full GET uses a plain streamed response when guest cookies alr
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test("an answer of the API that says nothing about storing it is private and not stored, and what the API says stays", async (t) => {
+  const cookie = cookieHeader({ qcai_guest_id: "guest-123e4567-e89b-12d3-a456-426614174000", qcai_guest_csrf: "3b1f2f40-7132-4778-8df5-44c1c5cf6bb0" });
+  const relay = async (path: string, answer: Response, headers: Record<string, string> = {}) => {
+    t.mock.method(globalThis, "fetch", async () => answer);
+    const response = await backendProxyGet(new NextRequest(`https://qantumlearn.academy/api/backend${path}`, { headers: { cookie, ...headers } }), {
+      params: Promise.resolve({ path: path.slice(1).split("/") }),
+    });
+    t.mock.restoreAll();
+    return response;
+  };
+  for (const [name, path, status, headers, expected] of [
+    ["a learner's answer", "/insights/dashboard", 200, {}, "private, no-store"],
+    ["an error", "/insights/dashboard", 404, {}, "private, no-store"],
+    ["nothing changed", "/content/progress", 304, { ETag: '"a"' }, "private, no-store"],
+    ["no content", "/content/progress", 204, {}, "private, no-store"],
+    ["the public course", "/content/course", 200, { "Cache-Control": "public, max-age=300" }, "public, max-age=300"],
+    ["not stored already", "/auth/me", 200, { "Cache-Control": "no-store" }, "no-store"],
+    // The same file for everybody. A video would else be loaded again for each step back in it.
+    ["a file of the course", "/source-assets/by-id/a", 200, { ETag: '"v"' }, null],
+    ["a part of it", "/source-assets/by-id/a", 206, { "Content-Range": "bytes 0-1/9", "Accept-Ranges": "bytes" }, null],
+    ["a part that is not there", "/source-assets/by-id/a", 416, { "Content-Range": "bytes */9" }, null],
+  ] as const) {
+    await t.test(name, async () => {
+      const response = await relay(path, new Response(status === 204 || status === 304 ? null : "{}", { status, headers }));
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), expected);
+      assert.equal(response.headers.get("set-cookie"), null, "the browser had its guest");
+      for (const [key, value] of Object.entries(headers)) assert.equal(response.headers.get(key), value);
+      assert.equal(await response.text(), status === 204 || status === 304 ? "" : "{}");
+    });
+  }
+  const several = new Response("{}");
+  several.headers.append("Set-Cookie", "a=1; Path=/");
+  several.headers.append("Set-Cookie", "b=2; Path=/");
+  assert.deepEqual((await relay("/auth/me", several)).headers.getSetCookie(), ["a=1; Path=/", "b=2; Path=/"]);
 });
 
 test("backend proxy returns a structured bad-gateway response when the upstream is unreachable", async () => {
@@ -619,5 +683,113 @@ test("frontend ready route retries one transient timeout before returning ready"
       process.env.API_BASE_URL = originalApiBaseUrl;
     }
     global.fetch = originalFetch;
+  }
+});
+
+const ACCOUNT_COOKIES = {
+  [AUTH_TOKEN_COOKIE_NAME]: "token", [LOCAL_AUTH_SESSION_COOKIE_NAME]: "session", [AUTH_CSRF_COOKIE_NAME]: "marker-1",
+  [AUTH_STATE_COOKIE_NAME]: "state", [AUTH_VERIFIER_COOKIE_NAME]: "verifier", [AUTH_RETURN_TO_COOKIE_NAME]: "/account",
+};
+const endRequest = (headers: Record<string, string>, cookies: Record<string, string> = ACCOUNT_COOKIES, server = "https://qantumlearn.academy") =>
+  new NextRequest(`${server}/auth/end-session`, {
+    method: "POST",
+    headers: { host: "qantumlearn.academy", cookie: cookieHeader({ ...cookies, qcai_guest_token: "g", qcai_guest_csrf: "c" }), ...headers },
+  });
+
+test("the end of an account's cookies clears all of them with the attributes they were set with, and leaves the guest's", async () => {
+  const response = endSession(endRequest({ origin: "https://qantumlearn.academy", "x-qcai-csrf": "marker-1" }));
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const cleared = response.headers.getSetCookie();
+  assert.deepEqual(cleared.map((cookie) => cookie.split("=")[0]).sort(), Object.keys(ACCOUNT_COOKIES).sort());
+  for (const cookie of cleared) {
+    assert.match(cookie, /^[^=]+=;/);
+    for (const part of ["Path=/", "Max-Age=0", "Secure", "SameSite=lax"]) assert.ok(cookie.split("; ").includes(part), cookie);
+    assert.equal(cookie.includes("HttpOnly"), !cookie.startsWith(AUTH_CSRF_COOKIE_NAME), cookie);
+    assert.doesNotMatch(cookie, /Domain/i);
+  }
+});
+
+test("the end of an account's cookies works at each address of the site, also behind a server that ends the encryption", () => {
+  for (const [origin, scheme, server] of [
+    ["https://qantumlearn.academy", "https", "http://0.0.0.0:3000"],
+    ["https://preview.example.test", "https", "http://0.0.0.0:3000"],
+    ["https://preview.example.test", "https,http", "http://0.0.0.0:3000"],
+    ["http://localhost:4880", "http", "http://localhost:4880"],
+  ]) {
+    const headers = { origin, host: new URL(origin).host, "x-forwarded-proto": scheme, "x-qcai-csrf": "marker-1" };
+    assert.equal(endSession(endRequest(headers, ACCOUNT_COOKIES, server)).status, 204, `${origin} ${scheme}`);
+  }
+});
+
+test("the end of an account's cookies is refused without its readable cookie, with another one, from another site and as a link", async (t) => {
+  const own = { origin: "https://qantumlearn.academy" };
+  const { [AUTH_CSRF_COOKIE_NAME]: marker, ...lone } = ACCOUNT_COOKIES;
+  for (const [name, request] of [
+    ["no header", endRequest(own)],
+    ["an old session", endRequest({ ...own, "x-qcai-csrf": "marker-0" })],
+    ["a guest's value", endRequest({ ...own, "x-qcai-csrf": "c" })],
+    ["no cookie", endRequest({ ...own, "x-qcai-csrf": marker }, lone)],
+    ["an empty cookie", endRequest({ ...own, "x-qcai-csrf": "" }, { ...lone, [AUTH_CSRF_COOKIE_NAME]: "" })],
+    ["neither", endRequest({ ...own, "x-qcai-csrf": "" }, lone)],
+    ["another site", endRequest({ origin: "https://elsewhere.test", "x-qcai-csrf": marker })],
+    ["the same host without encryption", endRequest({ origin: "http://qantumlearn.academy", "x-qcai-csrf": marker })],
+    ["the same, behind the server that ends the encryption", endRequest({ origin: "http://qantumlearn.academy", "x-forwarded-proto": "https", "x-qcai-csrf": marker }, ACCOUNT_COOKIES, "http://0.0.0.0:3000")],
+    ["the address inside the network", endRequest({ origin: "http://qantumlearn.academy", "x-forwarded-proto": "https", "x-qcai-csrf": marker }, ACCOUNT_COOKIES, "http://qantumlearn.academy")],
+    ["the port inside the network", endRequest({ origin: "https://qantumlearn.academy:3000", "x-forwarded-proto": "https", "x-qcai-csrf": marker }, ACCOUNT_COOKIES, "https://qantumlearn.academy:3000")],
+    ["another port", endRequest({ origin: "https://qantumlearn.academy:8443", "x-qcai-csrf": marker })],
+    ["a sandboxed page", endRequest({ origin: "null", "x-qcai-csrf": marker })],
+    ["no origin", endRequest({ "x-qcai-csrf": marker })],
+  ] as const) {
+    await t.test(name, () => {
+      const response = endSession(request);
+      assert.equal(response.status, 403);
+      assert.deepEqual(response.headers.getSetCookie(), []);
+    });
+  }
+  // Next.js answers each other method with 405.
+  assert.deepEqual(Object.keys(await import("../src/app/auth/end-session/route")).filter((name) => /^[A-Z]+$/.test(name)), ["POST"]);
+});
+
+test("a page that is opened with a sign-in that has no readable cookie of its own ends it, and nothing else does", async (t) => {
+  const page = { accept: "text/html" };
+  const session = { [LOCAL_AUTH_SESSION_COOKIE_NAME]: "session" };
+  const token = { [AUTH_TOKEN_COOKIE_NAME]: "token" };
+  const readable = { [AUTH_CSRF_COOKIE_NAME]: "marker-1" };
+  for (const [name, path, headers, cookies, clears] of [
+    ["a local session", "/projects", page, session, true],
+    ["an external session", "/", page, token, true],
+    ["an external session beside an earlier local one", "/projects", page, { ...token, ...session, ...readable }, true],
+    ["a local session with its cookie", "/projects", page, { ...session, ...readable }, false],
+    ["an external session with its cookie", "/projects", page, { ...token, ...readable }, false],
+    ["the readable cookie alone", "/projects", page, readable, false],
+    ["a guest", "/projects", page, {}, false],
+    ["a request for data", "/api/backend/content/progress", {}, session, false],
+    ["the return of the external sign-in", "/auth/callback", page, token, false],
+  ] as const) {
+    await t.test(name, async () => {
+      const response = await proxy(new NextRequest(`https://qantumlearn.academy${path}`, { headers: { ...headers, cookie: cookieHeader(cookies) } }));
+      const names = response.headers.getSetCookie().filter((cookie) => /^qcai_(?:auth|session)/.test(cookie)).map((cookie) => cookie.split("=")[0]);
+      assert.deepEqual(names.sort(), clears ? Object.keys(ACCOUNT_COOKIES).sort() : []);
+    });
+  }
+});
+
+test("a local sign-in or sign-out ends an external session that began meanwhile, and no other answer does", async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  for (const [name, setCookie, ends] of [
+    ["a sign-in", `${LOCAL_AUTH_SESSION_COOKIE_NAME}=s2; Path=/; HttpOnly`, true],
+    ["a sign-out", `${LOCAL_AUTH_SESSION_COOKIE_NAME}=""; Path=/; Max-Age=0`, true],
+    ["another answer", "other=1; Path=/", false],
+  ] as const) {
+    await t.test(name, async () => {
+      global.fetch = async () => Response.json({}, { headers: { "set-cookie": setCookie } });
+      const request = new NextRequest("https://qantumlearn.academy/api/backend/auth/login", { method: "POST", body: "{}", headers: { cookie: cookieHeader({ [AUTH_TOKEN_COOKIE_NAME]: "token" }) } });
+      const response = await backendProxyPost(request, { params: Promise.resolve({ path: ["auth", "login"] }) });
+      const cookies = response.headers.getSetCookie();
+      assert.equal(cookies[0], setCookie);
+      assert.deepEqual(cookies.slice(1).map((cookie) => cookie.split(";")[0]), ends ? [`${AUTH_TOKEN_COOKIE_NAME}=`] : []);
+    });
   }
 });

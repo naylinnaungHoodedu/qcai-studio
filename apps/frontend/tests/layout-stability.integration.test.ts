@@ -4,11 +4,12 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
-import { BuilderMetricGrid } from "../src/components/builder-studio";
+import { BuilderMetricGrid, BuilderMetrics } from "../src/components/builder-studio";
 import { ListPlaceholder, PAGE_LOADING_VARIANTS, PageErrorState, PageLoadingState } from "../src/components/page-state";
 import { VIDEO_STREAM_MESSAGES, VideoStatusSlot, type VideoStreamMessage, type VideoStreamState } from "../src/components/video-status-slot";
 
@@ -163,10 +164,14 @@ const LISTS: Array<[string, string, string]> = [
   ["components/notes-panel.tsx", "notesQuery", "Loading saved notes..."],
   ["components/qa-panel.tsx", "historyQuery", "Loading recent questions..."],
   ["components/arena-panel.tsx", "leaderboardQuery", "Loading the leaderboard..."],
+  ["components/learning-dashboard.tsx", "pathQuery", "Loading your next steps..."],
+  ["components/learning-dashboard.tsx", "gapQuery", "Loading this report..."],
+  ["components/learning-dashboard.tsx", "progressQuery", "Loading your notes and quiz history..."],
   ["components/projects-studio.tsx", "catalogQuery", "Loading the project catalog..."],
   ["components/projects-studio.tsx", "submissionsQuery", "Loading your submissions..."],
   ["components/projects-studio.tsx", "queueQuery", "Loading the review queue..."],
   ["components/builder-studio.tsx", "scenariosQuery", "Loading scenarios..."],
+  ["components/builder-studio.tsx", "scenariosQuery", "Loading the concepts..."],
   ["components/builder-studio.tsx", "profileQuery", "Loading badges..."],
   ["components/builder-studio.tsx", "feedQuery", "Loading shared maps..."],
 ];
@@ -187,12 +192,20 @@ test("each client-filled list keeps a placeholder's space while its query has no
   const builder = read("components/builder-studio.tsx");
   assert.match(builder, /\{!profileQuery\.isLoading && !profileQuery\.data\?\.badges\.length \? /);
   assert.match(builder, /\{!feedQuery\.isLoading && !feedQuery\.data\?\.length \? \(/);
-  const dashboard = read("components/learning-dashboard.tsx");
-  for (const query of ["dashboardQuery", "pathQuery", "gapQuery"]) {
-    assert.match(dashboard, new RegExp(`const ${query} = useQuery\\(\\{[^}]*initialData: initial\\w+,`), query);
-  }
   assert.equal(renderToStaticMarkup(createElement(ListPlaceholder, { label: "Loading x..." })), '<div class="list-placeholder"><p class="muted">Loading x...</p></div>');
   assert.match(ruleFor(".list-placeholder"), /min-height:\s*160px;/);
+  // What stands below these does not move when the answer comes, at any width. Measured with the API's own scenarios.
+  for (const [list, heights] of [
+    ["builder-scenario-list", [251, 272, 293, 314, 550, 750, 827]], ["builder-node-tray", [481, 563, 461, 570, 583]],
+    ["builder-badge-row", [34]], ["analytics-band", [235, 486, 737, 800]],
+  ] as const) {
+    const found = [...CSS.matchAll(new RegExp(`\\.${list} > \\.list-placeholder \\{\\s*min-height: (\\d+)px;`, "g"))].map((match) => Number(match[1]));
+    assert.deepEqual(found, heights, list);
+  }
+  assert.deepEqual(CSS.match(/\.module-insights:empty \{\s*min-height: calc\(var\(--cards-ahead, 0\) \* \d+px\);/g)?.length, 2);
+  assert.match(read("components/learning-dashboard.tsx"), /style=\{dashboardQuery\.isLoading \? \(\{ "--cards-ahead": course\.modules\.length \}/);
+  // The narrower rows of the heat map start at the same width as its placeholder's.
+  assert.match(CSS, /@media \(max-width: 980px\) \{[^@]*\.heatmap-grid:empty \{\s*aspect-ratio: 12 \/ 8;/);
 });
 
 // Plan C10, lab INP (PD-107): CI's Chrome runs with --disable-gpu, so the display compositor draws in software. On the
@@ -211,7 +224,7 @@ test("no backdrop filter and no blended page overlay, and the sticky header is n
   assert.ok(alpha(light.body) >= 0.95, `light header alpha ${alpha(light.body)}`);
 });
 
-// Lead finding L81-2 (the lead's decision, option b): a hard load of /, /account, /builder and /modules paints the page's
+// Lead finding L81-2 (the lead's decision, option b): a hard load of /, /builder and /modules paints the page's
 // LCP element from the shell. The page component does not suspend: its static part, the LCP element among it, renders
 // at once. Each part that waits for the API is an async component of its own inside a Suspense boundary, so it streams
 // in later without holding the page back; its fallback keeps its place. An API failure shows the page's error inside
@@ -220,7 +233,6 @@ test("no backdrop filter and no blended page overlay, and the sticky header is n
 const SHELL_PAGES: Array<[string, string]> = [
   ["app/page.tsx", "Learn QC+AI through the realities of superconducting hardware and hybrid system design."],
   ["app/modules/page.tsx", "Study the QC+AI path before you commit to the full platform."],
-  ["app/account/page.tsx", "Local account actions continue to use server-side sessions, same-origin CSRF protections"],
   ["app/builder/page.tsx", "Construct dependency graphs as puzzle circuits."],
 ];
 
@@ -325,6 +337,14 @@ test("a hard load paints the LCP element from the shell: the page does not suspe
   }
 });
 
+test("the account page waits for no API: it reads nothing, and its LCP element is its own markup in no boundary (L81-2)", () => {
+  const { file, page } = pageParts("app/account/page.tsx");
+  assert.doesNotMatch(read("app/account/page.tsx"), /@\/lib\/api"|\bfetch|\bSuspense\b/);
+  assert.deepEqual(nodesOf(file).filter(ts.isAwaitExpression).map((node) => node.getText()), ["await searchParams"], "only the address");
+  const texts = nodesOf(page).filter((node) => ts.isJsxText(node) && node.getText().includes("Local account actions continue to use server-side sessions"));
+  assert.equal(texts.length, 1);
+});
+
 test("an API part in the page's first block keeps its frame while it waits: its fallback is the frame its data component fills (L81-2)", () => {
   // The first block is the hero: the home page's start link and course footprint, and the modules hub's figures and
   // metrics (the builder's metric cards are a client component's: the next test). A part further down, or the last part
@@ -399,13 +419,13 @@ test("an API failure shows the page's error inside its data boundary, as a secti
   );
 });
 
-test("the builder's hero cards read the studio's own queries, and their placeholder is the same cards (L81-2)", () => {
+test("the builder's hero cards read the studio's own queries, and before the values the cards are the same (L81-2)", () => {
   const studio = read("components/builder-studio.tsx");
   // One card grid. BuilderMetrics fills it from the queries the studio invalidates when a map is scored or shared.
   assert.equal(studio.split('className="builder-metric-grid"').length - 1, 1);
   const metrics = studio.match(/export function BuilderMetrics\([\s\S]*?\n\}\n/)?.[0] ?? "";
-  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-profile", pageRead\.id\],\s*queryFn: fetchBuilderProfile,\s*initialData: initialProfile \?\? undefined,\s*initialDataUpdatedAt: firstShownAt\(pageRead\),\s*\}\)/);
-  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-scenarios", pageRead\.id\],\s*queryFn: fetchBuilderScenarios,\s*initialData: initialScenarios \?\? undefined,\s*initialDataUpdatedAt: firstShownAt\(pageRead\),\s*\}\)/);
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-profile", pageRead\.id\],\s*queryFn: fetchBuilderProfile,\s*\}\)/);
+  assert.match(metrics, /useQuery\(\{\s*queryKey: \["builder-scenarios", pageRead\.id\],\s*queryFn: fetchBuilderScenarios,\s*\}\)/);
   assert.match(metrics, /return \(\s*<BuilderMetricGrid\b/);
   const skeleton = (markup: string) => markup.replace(/>[^<]+</g, "><");
   const pending = renderToStaticMarkup(createElement(BuilderMetricGrid, {}));
@@ -415,5 +435,7 @@ test("the builder's hero cards read the studio's own queries, and their placehol
   assert.match(filled, /<strong>120<\/strong>/);
   assert.match(filled, /<strong>50%<\/strong><p>2 of 4 scenarios fully solved\.<\/p>/);
   assert.match(pending, /<strong>–%<\/strong><p>– of – scenarios fully solved\.<\/p>/);
-  assert.match(read("app/builder/page.tsx"), /<Suspense fallback=\{<BuilderMetricGrid \/>\}>\s*<BuilderMetricsData \/>/);
+  // The first paint has them, with no value.
+  const first = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(BuilderMetrics, { pageRead: { id: "r", readAt: 0 } })));
+  assert.equal(first, pending);
 });

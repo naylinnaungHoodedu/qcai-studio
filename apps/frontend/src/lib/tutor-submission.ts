@@ -1,3 +1,4 @@
+import { endIfChanged } from "./session-change";
 import type { AssistantChatMessage, UserProfile } from "./types";
 
 export type TutorSubmissionPayload = {
@@ -53,6 +54,11 @@ export function submissionExpired(pending: PendingSubmission, now = Date.now()):
 }
 
 export function readSubmission(storage: TabStorage, owner: string): PendingSubmission | null {
+  // The storage may already be the next learner's, so this comes before each use of it. The tutor shows nothing of this
+  // error after a change: it knows that its session has ended.
+  if (endIfChanged()) {
+    throw new Error("Your tutor session changed. Enter a question for this session.");
+  }
   const raw = storage.getItem(TUTOR_SUBMISSION_STORAGE_KEY);
   if (!raw) return null;
   try {
@@ -87,13 +93,20 @@ export function beginSubmission(storage: TabStorage, owner: string, payload: Tut
     forgetSubmission(storage, prior.key);
     throw new Error("The prior submission expired. Review the question, then send it to start a new submission.");
   }
-  const pending = { key: makeKey(now), owner, payload };
+  const next = { key: makeKey(now), owner, payload };
   try {
-    storage.setItem(TUTOR_SUBMISSION_STORAGE_KEY, JSON.stringify(pending));
+    storage.setItem(TUTOR_SUBMISSION_STORAGE_KEY, JSON.stringify(next));
   } catch {
     throw new Error("This tab could not save the submission. Your question is still in the composer.");
   }
-  return pending;
+  return next;
+}
+
+// The open tutor shows nothing any more. A question that was saved for a retry stays: it has its own check of the owner.
+export function endShownConversation(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(TUTOR_SESSION_CHANGED));
+  }
 }
 
 export function clearTutorSession(): void {
@@ -103,5 +116,5 @@ export function clearTutorSession(): void {
   } catch {
     // The tab may have disabled storage.
   }
-  window.dispatchEvent(new Event(TUTOR_SESSION_CHANGED));
+  endShownConversation();
 }

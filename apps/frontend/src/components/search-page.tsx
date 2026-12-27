@@ -135,7 +135,7 @@ export function SearchPageView() {
           Search by concept, application area, or algorithm name. Results are grounded in indexed document sections and
           lesson-authored scaffolding where the course adds prerequisite framing. Videos are not indexed.
         </p>
-        <form className="stack" onSubmit={handleSearch}>
+        <form autoComplete="off" className="stack" onSubmit={handleSearch}>
           <textarea
             aria-label="Search query"
             className="note-input"

@@ -2,7 +2,9 @@
 
 import { FormEvent, useState, useTransition } from "react";
 
+import { actionError } from "@/components/live-status";
 import { submitSupportRequest } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
 import { SUPPORT_REQUEST_TYPES } from "@/lib/operations-governance";
 import { SupportRequestReceipt } from "@/lib/types";
 
@@ -26,13 +28,21 @@ const INITIAL_FORM: SupportFormState = {
   website: "",
 };
 
+// Only a refusal says for sure that nothing has arrived. After a change of the session this form is not on the page any more.
+function describeFailure(error: unknown): { heading: string; text: string } {
+  return {
+    heading: error instanceof ApiError && error.status < 500 ? "Request not accepted" : "Request not confirmed",
+    text: actionError(error, "We got no confirmation, but your request may have arrived. Your text is still here, so you can send it again."),
+  };
+}
+
 export function SupportIntakeForm() {
   const [form, setForm] = useState(() => ({
     ...INITIAL_FORM,
     pageUrl: typeof window !== "undefined" ? window.location.href : "",
   }));
   const [result, setResult] = useState<SupportRequestReceipt | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ heading: string; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function updateField<K extends keyof SupportFormState>(key: K, value: SupportFormState[K]) {
@@ -41,7 +51,7 @@ export function SupportIntakeForm() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
+    setError(null);
     setResult(null);
     startTransition(() => {
       void submitSupportRequest({
@@ -61,13 +71,13 @@ export function SupportIntakeForm() {
           }));
         })
         .catch((submissionError: unknown) => {
-          setError(submissionError instanceof Error ? submissionError.message : "Could not send the support request.");
+          setError(describeFailure(submissionError));
         });
     });
   }
 
   return (
-    <form className="account-form support-intake-form" onSubmit={handleSubmit}>
+    <form autoComplete="off" className="account-form support-intake-form" onSubmit={handleSubmit}>
       <div className="analytics-form-grid">
         <label>
           <span>Name</span>
@@ -108,7 +118,6 @@ export function SupportIntakeForm() {
         <label>
           <span>Organization</span>
           <input
-            autoComplete="organization"
             name="organization"
             onChange={(event) => updateField("organization", event.target.value)}
             type="text"
@@ -160,8 +169,8 @@ export function SupportIntakeForm() {
         ) : null}
         {error ? (
           <div className="error-banner">
-            <strong>Submission failed</strong>
-            <p>{error}</p>
+            <strong>{error.heading}</strong>
+            <p>{error.text}</p>
           </div>
         ) : null}
       </div>

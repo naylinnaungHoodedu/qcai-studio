@@ -297,7 +297,7 @@ function SuperpositionLab({ simulation }: { simulation: AcademySimulationRecord 
           </label>
           <label>
             Basis
-            <select onChange={(event) => setBasis(event.target.value as "Z" | "X" | "Custom")} value={basis}>
+            <select autoComplete="off" onChange={(event) => setBasis(event.target.value as "Z" | "X" | "Custom")} value={basis}>
               <option value="Z">Computational Z</option>
               <option value="X">Hadamard X</option>
               <option value="Custom">Custom</option>
@@ -473,7 +473,7 @@ function EntanglementLab({ simulation }: { simulation: AcademySimulationRecord }
         <div className="simulation-control-grid">
           <label>
             Bell state
-            <select onChange={(event) => setBellState(event.target.value as "Phi+" | "Phi-" | "Psi+" | "Psi-")} value={bellState}>
+            <select autoComplete="off" onChange={(event) => setBellState(event.target.value as "Phi+" | "Phi-" | "Psi+" | "Psi-")} value={bellState}>
               <option value="Phi+">Phi+</option>
               <option value="Phi-">Phi-</option>
               <option value="Psi+">Psi+</option>
@@ -548,7 +548,7 @@ function MeasurementCollapseLab({ simulation }: { simulation: AcademySimulationR
             </label>
             <label>
               Basis
-              <select onChange={(event) => setBasis(event.target.value as "Z" | "X")} value={basis}>
+              <select autoComplete="off" onChange={(event) => setBasis(event.target.value as "Z" | "X")} value={basis}>
                 <option value="Z">Computational Z</option>
                 <option value="X">Hadamard X</option>
               </select>
@@ -657,7 +657,7 @@ function DeutschJozsaLab({ simulation }: { simulation: AcademySimulationRecord }
         <div className="simulation-control-grid">
           <label>
             Oracle family
-            <select onChange={(event) => setOracleFamily(event.target.value as "Balanced" | "Constant")} value={oracleFamily}>
+            <select autoComplete="off" onChange={(event) => setOracleFamily(event.target.value as "Balanced" | "Constant")} value={oracleFamily}>
               <option value="Balanced">Balanced</option>
               <option value="Constant">Constant</option>
             </select>
@@ -802,7 +802,7 @@ function ShorLab({ simulation }: { simulation: AcademySimulationRecord }) {
         <div className="simulation-control-grid">
           <label>
             Composite N
-            <select onChange={(event) => setComposite(Number(event.target.value))} value={composite}>
+            <select autoComplete="off" onChange={(event) => setComposite(Number(event.target.value))} value={composite}>
               {[15, 21, 33, 35].map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -812,7 +812,7 @@ function ShorLab({ simulation }: { simulation: AcademySimulationRecord }) {
           </label>
           <label>
             Base a
-            <select onChange={(event) => setBase(Number(event.target.value))} value={base}>
+            <select autoComplete="off" onChange={(event) => setBase(Number(event.target.value))} value={base}>
               {[2, 4, 5, 8, 11].map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -1004,6 +1004,7 @@ function QiskitLab({ simulation }: { simulation: AcademySimulationRecord }) {
             <label>
               Qubits
               <select
+                autoComplete="off"
                 onChange={(event) => {
                   const nextRows = Number(event.target.value);
                   setRows(nextRows);
@@ -1024,6 +1025,7 @@ function QiskitLab({ simulation }: { simulation: AcademySimulationRecord }) {
             <label>
               Columns
               <select
+                autoComplete="off"
                 onChange={(event) => {
                   const nextColumns = Number(event.target.value);
                   setColumns(nextColumns);
@@ -1043,7 +1045,7 @@ function QiskitLab({ simulation }: { simulation: AcademySimulationRecord }) {
             </label>
             <label>
               Row
-              <select onChange={(event) => setSelectedRow(Number(event.target.value))} value={selectedRow}>
+              <select autoComplete="off" onChange={(event) => setSelectedRow(Number(event.target.value))} value={selectedRow}>
                 {Array.from({ length: rows }, (_, index) => (
                   <option key={index} value={index}>
                     q{index}
@@ -1053,7 +1055,7 @@ function QiskitLab({ simulation }: { simulation: AcademySimulationRecord }) {
             </label>
             <label>
               Column
-              <select onChange={(event) => setSelectedColumn(Number(event.target.value))} value={selectedColumn}>
+              <select autoComplete="off" onChange={(event) => setSelectedColumn(Number(event.target.value))} value={selectedColumn}>
                 {Array.from({ length: columns }, (_, index) => (
                   <option key={index} value={index}>
                     {index + 1}
@@ -1063,7 +1065,7 @@ function QiskitLab({ simulation }: { simulation: AcademySimulationRecord }) {
             </label>
             <label>
               Gate
-              <select onChange={(event) => setSelectedGate(event.target.value as "H" | "X" | "RZ" | "CX")} value={selectedGate}>
+              <select autoComplete="off" onChange={(event) => setSelectedGate(event.target.value as "H" | "X" | "RZ" | "CX")} value={selectedGate}>
                 {["H", "X", "RZ", "CX"].map((value) => (
                   <option key={value} value={value}>
                     {value}
@@ -1145,7 +1147,7 @@ function StatevectorLab({ simulation }: { simulation: AcademySimulationRecord })
         <div className="simulation-control-grid">
           <label>
             Preset
-            <select onChange={(event) => setPreset(event.target.value as "Bell pair" | "Phase kickback" | "Amplitude bias")} value={preset}>
+            <select autoComplete="off" onChange={(event) => setPreset(event.target.value as "Bell pair" | "Phase kickback" | "Amplitude bias")} value={preset}>
               <option value="Bell pair">Bell pair</option>
               <option value="Phase kickback">Phase kickback</option>
               <option value="Amplitude bias">Amplitude bias</option>
@@ -1212,7 +1214,7 @@ function ErrorCorrectionLab({ simulation }: { simulation: AcademySimulationRecor
         <div className="simulation-control-grid">
           <label>
             Code family
-            <select onChange={(event) => setCode(event.target.value as "Bit flip" | "Phase flip" | "Steane-lite")} value={code}>
+            <select autoComplete="off" onChange={(event) => setCode(event.target.value as "Bit flip" | "Phase flip" | "Steane-lite")} value={code}>
               <option value="Bit flip">3-qubit bit-flip</option>
               <option value="Phase flip">3-qubit phase-flip</option>
               <option value="Steane-lite">Steane-lite</option>
@@ -1220,7 +1222,7 @@ function ErrorCorrectionLab({ simulation }: { simulation: AcademySimulationRecor
           </label>
           <label>
             Error type
-            <select onChange={(event) => setErrorType(event.target.value as "X" | "Z" | "Y")} value={errorType}>
+            <select autoComplete="off" onChange={(event) => setErrorType(event.target.value as "X" | "Z" | "Y")} value={errorType}>
               <option value="X">X</option>
               <option value="Z">Z</option>
               <option value="Y">Y</option>
@@ -1282,14 +1284,14 @@ function HybridMlLab({ simulation }: { simulation: AcademySimulationRecord }) {
         <div className="simulation-control-grid">
           <label>
             Ansatz
-            <select onChange={(event) => setAnsatz(event.target.value as "RY-RZ" | "Hardware-efficient")} value={ansatz}>
+            <select autoComplete="off" onChange={(event) => setAnsatz(event.target.value as "RY-RZ" | "Hardware-efficient")} value={ansatz}>
               <option value="RY-RZ">1-qubit: RY-RZ</option>
               <option value="Hardware-efficient">Hardware-efficient</option>
             </select>
           </label>
           <label>
             Optimizer
-            <select onChange={(event) => setOptimizer(event.target.value as "Grad descent" | "Random search")} value={optimizer}>
+            <select autoComplete="off" onChange={(event) => setOptimizer(event.target.value as "Grad descent" | "Random search")} value={optimizer}>
               <option value="Grad descent">Grad descent</option>
               <option value="Random search">Random search</option>
             </select>
@@ -1353,7 +1355,7 @@ function QaoaPortfolioLab({ simulation }: { simulation: AcademySimulationRecord 
         <div className="simulation-control-grid">
           <label>
             Portfolio style
-            <select onChange={(event) => setStyle(event.target.value as "Balanced" | "Growth" | "Defensive")} value={style}>
+            <select autoComplete="off" onChange={(event) => setStyle(event.target.value as "Balanced" | "Growth" | "Defensive")} value={style}>
               <option value="Balanced">Balanced (3 assets)</option>
               <option value="Growth">Growth</option>
               <option value="Defensive">Defensive</option>
@@ -1422,7 +1424,7 @@ function MonteCarloLab({ simulation }: { simulation: AcademySimulationRecord }) 
         <div className="simulation-control-grid">
           <label>
             Option type
-            <select onChange={(event) => setOptionType(event.target.value as "European Call" | "European Put")} value={optionType}>
+            <select autoComplete="off" onChange={(event) => setOptionType(event.target.value as "European Call" | "European Put")} value={optionType}>
               <option value="European Call">European Call</option>
               <option value="European Put">European Put</option>
             </select>

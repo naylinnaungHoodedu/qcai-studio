@@ -50,7 +50,7 @@ export function NotesPanel({ lessonSlug }: { lessonSlug: string }) {
           </h2>
         </div>
       </div>
-      <form className="stack" onKeyDown={ignoreHeldKey} onSubmit={handleSubmit}>
+      <form autoComplete="off" className="stack" onKeyDown={ignoreHeldKey} onSubmit={handleSubmit}>
         <textarea
           aria-label="Lesson note"
           className="note-input"

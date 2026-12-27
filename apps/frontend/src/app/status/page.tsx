@@ -24,7 +24,7 @@ import { budgetView, fetchPublicWebVitalsBudget, fieldBuild } from "@/lib/web-vi
 // Phase 11 slice 11-C (plan C6; PD-109): the build this page was built from, inlined by `next build`; the field budget
 // is read for it only.
 const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA;
-// This read does not go through lib/api.ts, so it gets the same limit here as the reads there (SERVER_READ_LIMIT_MS).
+// This read does not go through lib/api.ts, so it gets the same limit here as the reads there (ANSWER_LIMIT_MS).
 const BUDGET_READ_LIMIT_MS = 15000;
 
 export const metadata: Metadata = buildPageMetadata({

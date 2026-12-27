@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import Link from "next/link";
 
 import { AccountConsole } from "@/components/account-console";
-import { ListPlaceholder } from "@/components/page-state";
 import { isAuth0Configured } from "@/lib/auth";
-import { fetchMe } from "@/lib/api";
 import { buildPageMetadata } from "@/lib/metadata";
 
 
@@ -20,57 +18,11 @@ type AccountPageProps = {
   searchParams: Promise<{ auth?: string }>;
 };
 
-function describeAuthState(status: string | null): string | null {
-  if (status === "signed-in") {
-    return "You are now connected to an authenticated account session.";
-  }
-  if (status === "signed-out") {
-    return "The current account session was signed out.";
-  }
-  if (status === "failed") {
-    return "The external sign-in flow did not complete cleanly.";
-  }
-  if (status === "unavailable") {
-    return "This deployment is using the built-in account system because client-side Auth0 configuration is unavailable here.";
-  }
-  return null;
-}
-
-// L81-2: the page component does not wait for the API, so a hard load paints the safety section, its LCP element, from
-// the shell. The console needs the session (the API) and the sign-in status (the query string): it streams in inside its
-// own Suspense boundary, in place of a placeholder of its two panels. Nothing of the page follows it.
-async function AccountConsoleData({ searchParams }: AccountPageProps) {
+// The page reads nothing of the session: the learner can change while it is on its way. It is the same for everybody, and only
+// a read of the open page (AccountConsole) names somebody or brings a control. It waits for no API either, so a hard load paints
+// the safety section, its LCP element, at once (L81-2).
+export default async function AccountPage({ searchParams }: AccountPageProps) {
   const { auth } = await searchParams;
-  const statusMessage = describeAuthState(auth ?? null);
-  const user = await fetchMe().catch(() => null);
-  return <AccountConsole auth0Configured={isAuth0Configured()} initialUser={user} statusMessage={statusMessage} />;
-}
-
-function AccountConsoleFallback() {
-  return (
-    <div className="two-column-grid account-grid">
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Current session</p>
-            <h2>Identity and controls</h2>
-          </div>
-        </div>
-        <ListPlaceholder label="Loading the current session..." />
-      </section>
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Account system</p>
-          </div>
-        </div>
-        <ListPlaceholder label="Loading the account options..." />
-      </section>
-    </div>
-  );
-}
-
-export default function AccountPage({ searchParams }: AccountPageProps) {
   return (
     <div className="page-stack">
       <section className="section-block">
@@ -110,9 +62,15 @@ export default function AccountPage({ searchParams }: AccountPageProps) {
         </div>
       </section>
 
-      <Suspense fallback={<AccountConsoleFallback />}>
-        <AccountConsoleData searchParams={searchParams} />
-      </Suspense>
+      <noscript>
+        <div className="error-banner">
+          <p>
+            This page cannot check if you are signed in, because scripts are turned off. Turn them on, then{" "}
+            <Link href="/account">try again</Link>.
+          </p>
+        </div>
+      </noscript>
+      <AccountConsole auth0Configured={isAuth0Configured()} authStatus={auth ?? null} />
     </div>
   );
 }

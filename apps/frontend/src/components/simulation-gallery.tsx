@@ -148,7 +148,7 @@ function NISQFidelityLab() {
           </label>
           <label>
             Qubit count
-            <select onChange={(event) => setQubitCount(Number(event.target.value))} value={qubitCount}>
+            <select autoComplete="off" onChange={(event) => setQubitCount(Number(event.target.value))} value={qubitCount}>
               {[5, 10, 20, 50].map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -158,7 +158,7 @@ function NISQFidelityLab() {
           </label>
           <label>
             Backend
-            <select onChange={(event) => setBackendId(event.target.value as BackendId)} value={backendId}>
+            <select autoComplete="off" onChange={(event) => setBackendId(event.target.value as BackendId)} value={backendId}>
               {NISQ_BACKENDS.map((backend) => (
                 <option key={backend.id} value={backend.id}>
                   {backend.label}
@@ -288,6 +288,7 @@ function LaborSplitLab() {
             <div className="simulation-detail-item" key={task.id}>
               <strong>{task.label}</strong>
               <select
+                autoComplete="off"
                 onChange={(event) =>
                   setAssignments((current) => ({
                     ...current,
@@ -622,7 +623,7 @@ function FewShotLab() {
           </label>
           <label>
             Classical head
-            <select onChange={(event) => setHeadType(event.target.value as "linear" | "mlp" | "prototype")} value={headType}>
+            <select autoComplete="off" onChange={(event) => setHeadType(event.target.value as "linear" | "mlp" | "prototype")} value={headType}>
               <option value="linear">Linear</option>
               <option value="mlp">MLP</option>
               <option value="prototype">Prototype</option>
@@ -675,7 +676,7 @@ function CompressionLab() {
           </label>
           <label>
             Signal type
-            <select onChange={(event) => setSignalType(event.target.value as "image" | "signal")} value={signalType}>
+            <select autoComplete="off" onChange={(event) => setSignalType(event.target.value as "image" | "signal")} value={signalType}>
               <option value="image">Image</option>
               <option value="signal">Signal</option>
             </select>
@@ -786,6 +787,7 @@ function PqcMigrationLab() {
                 {service.name} ({service.crypto})
               </strong>
               <select
+                autoComplete="off"
                 onChange={(event) =>
                   setActions((current) => ({
                     ...current,
@@ -840,7 +842,7 @@ function VerticalMapperLab() {
         <div className="simulation-control-grid">
           <label>
             Vertical
-            <select onChange={(event) => setVerticalFilter(event.target.value)} value={verticalFilter}>
+            <select autoComplete="off" onChange={(event) => setVerticalFilter(event.target.value)} value={verticalFilter}>
               <option value="All">All</option>
               {[...new Set(VERTICAL_CONNECTIONS.map((item) => item.vertical))].map((value) => (
                 <option key={value} value={value}>
@@ -851,7 +853,7 @@ function VerticalMapperLab() {
           </label>
           <label>
             Maturity
-            <select onChange={(event) => setMaturityFilter(event.target.value)} value={maturityFilter}>
+            <select autoComplete="off" onChange={(event) => setMaturityFilter(event.target.value)} value={maturityFilter}>
               <option value="All">All</option>
               {[...new Set(VERTICAL_CONNECTIONS.map((item) => item.maturity))].map((value) => (
                 <option key={value} value={value}>
@@ -918,7 +920,7 @@ function ThermodynamicLab() {
           </label>
           <label>
             Memory architecture
-            <select onChange={(event) => setMemoryArchitecture(event.target.value as MemoryArchitecture)} value={memoryArchitecture}>
+            <select autoComplete="off" onChange={(event) => setMemoryArchitecture(event.target.value as MemoryArchitecture)} value={memoryArchitecture}>
               <option value="standard">Standard</option>
               <option value="tiered">Tiered</option>
               <option value="cryogenic-aware">Cryogenic-aware</option>
@@ -971,6 +973,7 @@ function RoadmapSorterLab() {
                 <label>
                   Horizon
                   <select
+                    autoComplete="off"
                     onChange={(event) =>
                       setPlacements((current) => ({
                         ...current,
@@ -991,6 +994,7 @@ function RoadmapSorterLab() {
                 <label>
                   Evidence
                   <select
+                    autoComplete="off"
                     onChange={(event) =>
                       setPlacements((current) => ({
                         ...current,

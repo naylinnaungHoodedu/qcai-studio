@@ -151,7 +151,7 @@ async function openStudio(t: TestContext) {
         QueryClientProvider,
         { client },
         createElement(ProjectsStudio, {
-          initialCatalog: CATALOG, initialSubmissions: [], initialQueue: [], pageRead: { id: crypto.randomUUID(), readAt: 0 },
+          initialCatalog: CATALOG, pageRead: { id: crypto.randomUUID(), readAt: 0 },
         }),
       ),
     );

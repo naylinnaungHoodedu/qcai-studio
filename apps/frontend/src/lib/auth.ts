@@ -1,6 +1,7 @@
-import type { NextRequest } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 
 import { SITE_URL } from "@/lib/site";
+import type { UserProfile } from "@/lib/types";
 
 export const AUTH_TOKEN_COOKIE_NAME = "qcai_auth_token";
 export const AUTH_STATE_COOKIE_NAME = "qcai_auth_state";
@@ -17,6 +18,19 @@ export type Auth0Settings = {
   scope: string;
   isConfigured: boolean;
 };
+
+// An answer that is about a learner may give only the id.
+export type Learner = Pick<UserProfile, "user_id"> & Partial<UserProfile>;
+
+// True when no account is signed in: nobody, a guest of this browser or the demo learner.
+export function isGuestUser(user: Learner | null): boolean {
+  return Boolean(
+    !user ||
+      user.auth_provider === "guest" ||
+      user.user_id.startsWith("guest-") ||
+      user.user_id === "demo-learner",
+  );
+}
 
 export function getAuth0Settings(): Auth0Settings {
   const domain = (process.env.NEXT_PUBLIC_AUTH0_DOMAIN || "")
@@ -47,6 +61,33 @@ export function sanitizeReturnTo(value: string | null | undefined): string {
 
 export function isSecureCookieRequest(request: NextRequest): boolean {
   return request.nextUrl.protocol === "https:" || process.env.NODE_ENV === "production";
+}
+
+// All that a sign-in leaves in the browser, here or with the external provider. It is cleared together, and with the
+// attributes that it was set with.
+export function clearAccountCookies(
+  request: NextRequest,
+  response: NextResponse,
+  names = [
+    AUTH_TOKEN_COOKIE_NAME,
+    LOCAL_AUTH_SESSION_COOKIE_NAME,
+    AUTH_CSRF_COOKIE_NAME,
+    AUTH_STATE_COOKIE_NAME,
+    AUTH_VERIFIER_COOKIE_NAME,
+    AUTH_RETURN_TO_COOKIE_NAME,
+  ],
+): void {
+  for (const name of names) {
+    response.cookies.set({
+      name,
+      value: "",
+      httpOnly: name !== AUTH_CSRF_COOKIE_NAME,
+      sameSite: "lax",
+      secure: isSecureCookieRequest(request),
+      path: "/",
+      maxAge: 0,
+    });
+  }
 }
 
 function isInvalidDeployedOrigin(origin: string): boolean {

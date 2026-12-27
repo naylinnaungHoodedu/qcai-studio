@@ -1,6 +1,7 @@
 import { LearnerRecordOperation } from "@/lib/types";
 import { fetchLearnerRecord, postLearnerRecordOperations } from "@/lib/api";
 import { issueLearnerRecordReplica } from "@/lib/learner-record-api";
+import { endIfChanged } from "@/lib/session-change";
 
 const REPLICA_STORAGE_KEY = "qcai-learner-record-replica";
 const CLOCK_STORAGE_KEY = "qcai-learner-record-clock";
@@ -25,6 +26,12 @@ function safeWrite(key: string, value: string): void {
   }
 }
 
+function stopIfChanged(): void {
+  if (endIfChanged()) {
+    throw new Error("Another learner uses this tab now.");
+  }
+}
+
 export async function createLearnerRecordOperation(
   operationType: LearnerRecordOperation["operation_type"],
   payload: Record<string, unknown>,
@@ -35,6 +42,7 @@ export async function createLearnerRecordOperation(
     const storedReplica = safeRead(REPLICA_STORAGE_KEY);
     const preferred = storedReplica && /^replica-[a-f0-9]{32}$/.test(storedReplica) ? storedReplica : undefined;
     pending = issueLearnerRecordReplica(preferred).then(({ replica_id }) => {
+      stopIfChanged();
       if (storedReplica !== replica_id) safeWrite(CLOCK_STORAGE_KEY, "0");
       safeWrite(REPLICA_STORAGE_KEY, replica_id);
       return replica_id;
@@ -45,6 +53,7 @@ export async function createLearnerRecordOperation(
     pendingReplicas.set(record.user_id, pending);
   }
   const replicaId = await pending;
+  stopIfChanged();
   const observed = record.version_vector[replicaId] ?? 0;
   const stored = safeRead(REPLICA_STORAGE_KEY) === replicaId ? Number(safeRead(CLOCK_STORAGE_KEY) ?? "0") : 0;
   const logicalCounter = Math.max(observed, Number.isSafeInteger(stored) ? stored : 0) + 1;

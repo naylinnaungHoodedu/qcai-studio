@@ -622,6 +622,13 @@ select option:focus {
   min-height: 100%;
 }
 
+/* Without scripts the page says so itself, and these panels would go on loading. */
+@media (scripting: none) {
+  .account-grid {
+    display: none;
+  }
+}
+
 .account-form,
 .account-form label,
 .success-banner,
@@ -2382,6 +2389,105 @@ button.transcript-segment {
 /* Plan C7 (F13): the space a client-filled list keeps while its query has no data (ListPlaceholder). */
 .list-placeholder {
   min-height: 160px;
+}
+
+/* These are about as tall as what takes their place, at each width, so that a reader who has scrolled keeps the place. */
+.builder-scenario-list > .list-placeholder {
+  min-height: 251px;
+}
+
+.builder-node-tray > .list-placeholder {
+  min-height: 481px;
+}
+
+.builder-badge-row > .list-placeholder {
+  min-height: 34px;
+}
+
+.analytics-band > .list-placeholder {
+  min-height: 235px;
+}
+
+.module-insights:empty {
+  min-height: calc(var(--cards-ahead, 0) * 245px);
+}
+
+.heatmap-grid:empty {
+  aspect-ratio: 18 / 5;
+}
+
+@media (max-width: 1500px) {
+  .builder-node-tray > .list-placeholder {
+    min-height: 563px;
+  }
+
+  .analytics-band > .list-placeholder {
+    min-height: 486px;
+  }
+}
+
+@media (max-width: 1240px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 272px;
+  }
+}
+
+@media (max-width: 980px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 293px;
+  }
+
+  .builder-node-tray > .list-placeholder {
+    min-height: 461px;
+  }
+
+  .heatmap-grid:empty {
+    aspect-ratio: 12 / 8;
+  }
+}
+
+@media (max-width: 840px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 314px;
+  }
+}
+
+@media (max-width: 790px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 550px;
+  }
+}
+
+@media (max-width: 560px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 750px;
+  }
+
+  .builder-node-tray > .list-placeholder {
+    min-height: 570px;
+  }
+
+  .analytics-band > .list-placeholder {
+    min-height: 737px;
+  }
+
+  .module-insights:empty {
+    min-height: calc(var(--cards-ahead, 0) * 339px);
+  }
+}
+
+@media (max-width: 410px) {
+  .builder-scenario-list > .list-placeholder {
+    min-height: 827px;
+  }
+
+  .builder-node-tray > .list-placeholder {
+    min-height: 583px;
+  }
+
+  .analytics-band > .list-placeholder {
+    min-height: 800px;
+  }
 }
 
 @keyframes shimmer {

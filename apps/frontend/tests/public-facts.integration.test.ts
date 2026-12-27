@@ -46,6 +46,12 @@ const sourceFiles = () =>
 // A component as the server renders it, with the query cache it would find in the browser.
 const render = (element: ReactElement, client = new QueryClient()) =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
+// As the open page shows it once it has read these answers.
+const renderRead = (element: ReactElement, answers: Record<string, unknown>) => {
+  const client = new QueryClient();
+  for (const [name, answer] of Object.entries(answers)) client.setQueryData([name, PAGE_READ.id], answer);
+  return render(element, client);
+};
 const visibleText = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
@@ -115,8 +121,7 @@ const pressStart = async (t: TestContext, status: ArenaStatus | null, label: str
     requests.push(input);
     return unavailable();
   });
-  // The panel takes the player's name from the browser's storage and starts nothing without a name.
-  const storage = { getItem: () => "First Player", setItem: () => undefined, removeItem: () => undefined };
+  const storage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
   Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
   const client = new QueryClient();
   const panel = arenaPanel(status);
@@ -418,25 +423,18 @@ test("the dashboard says that rules write its feedback, and no page names an AI 
   const pulse: LearningPulse = {
     id: 1, motivation_level: 4, focus_level: 3, energy_level: 3, session_minutes: 30, created_at: "2026-12-01T12:00:00Z",
   };
-  const dashboard = (motivation: number, pulses: LearningPulse[]) => render(
-    createElement(LearningDashboardView, {
-      course: { id: "course", title: "Course", summary: "", modules: [], source_assets: [] },
-      progress: {
-        user_id: "private-learner", total_lessons: 12, visited_lessons: 0, completed_lessons: 0, progress_percent: 0,
-        modules: [], lessons: [], recent_notes: [], recent_quiz_attempts: [],
-      },
-      initialDashboard: {
-        profile: { user_id: "private-learner", target_role: "Quantum ML Engineer", weekly_goal_hours: 4, preferred_pace: "balanced", self_ratings: {} },
+  const dashboard = (motivation: number, pulses: LearningPulse[]) => renderRead(
+    createElement(LearningDashboardView, { course: { id: "course", title: "Course", summary: "", modules: [], source_assets: [] }, pageRead: PAGE_READ }),
+    {
+      "learning-dashboard": {
+        profile: { user_id: "learner", target_role: "Quantum ML Engineer", weekly_goal_hours: 4, preferred_pace: "balanced", self_ratings: {} },
         metrics: {
           progress_percent: 0, motivation_score: motivation, focus_score: 58, momentum_score: 0, consistency_score: 0, active_streak_days: 0,
           weekly_goal_hours: 4, weekly_goal_progress_percent: 0, completed_lessons: 0, projects_submitted: 0, peer_reviews_completed: 0,
         },
         activity: [], heatmap: [], pulses, module_insights: [], recommendations: [], coach_feedback: feedback,
       },
-      initialPath: { target_role: "Quantum ML Engineer", pace_mode: "balanced", adaptation_summary: "", steps: [] },
-      initialGapReport: { target_role: "Quantum ML Engineer", role_summary: "", readiness_percent: 0, strengths: [], gaps: [], recommendations: [] },
-      pageRead: PAGE_READ,
-    }),
+    },
   );
   const markup = dashboard(62, []);
   assert.match(markup, /aria-label="Describe your study question"/);
